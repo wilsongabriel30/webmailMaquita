@@ -16,6 +16,7 @@ import { RUTA_CONFIGURAR_CORREO } from '../../lib/appMovil';
 import { BotonAsistente } from '../asistente-lateral';
 import { AvatarFoto } from '../common/AvatarFoto';
 import { useMiPerfil } from '../../hooks/useMiPerfil';
+import { desactivarPush } from '../../lib/webpush';
 
 
 const appsIcon = 'M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z';
@@ -53,6 +54,7 @@ export function Topbar() {
 
   const handleLogout = async () => {
     // Si el servidor no contesta, la sesión local se cierra igual: quedarse dentro sería peor.
+    await desactivarPush();   // quitar la suscripcion push de ESTE equipo antes de cerrar (no dejar notificaciones ajenas)
     try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); } catch { /* se cierra igual */ }
     logout();
     navigate('/login');
