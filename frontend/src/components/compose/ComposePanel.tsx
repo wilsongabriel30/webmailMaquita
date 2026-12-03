@@ -400,7 +400,10 @@ export function ComposePanel({ win }: Props) {
       const reader = new FileReader();
       reader.onload = () => {
         const result = reader.result as string;
-        resolve(result.split(',')[1] ?? '');
+        const b64 = result.split(',')[1] ?? '';
+        // Integridad (03/12/2026): no enviar una lectura vacia de un archivo no vacio.
+        if (file.size > 0 && b64.length === 0) { reject(new Error('Lectura incompleta de ' + file.name)); return; }
+        resolve(b64);
       };
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(file);
@@ -663,6 +666,9 @@ export function ComposePanel({ win }: Props) {
     const huellaEnvio = huellaDeEnvio(sendPayload);
     const idEnvio = idDeIntento(win.data.envio_previo, huellaEnvio);
     const winId = win.id;
+    // La ventana aparte de redaccion NO debe cerrarse hasta que el envio termine (03/12):
+    // si se cierra antes, la cuenta atras y el envio real mueren con ella y el correo se pierde.
+    window.dispatchEvent(new CustomEvent('envio-en-curso', { detail: true }));
     closeCompose(winId);
     // Desde este instante el correo se ve en «Enviados»; el envío real sigue por detrás (13/11/2026).
     const idReciente = anotarEnvioReciente(subject, recipients);
@@ -702,6 +708,7 @@ export function ComposePanel({ win }: Props) {
 
     // Sin cuenta atrás ni «Enviando…» (pedido del personal, 13/11/2026): un aviso corto con «Deshacer».
     const toastId = showToast(navigator.onLine ? 'Correo enviado' : 'Sin internet: el correo saldrá solo al volver la conexión', { label: 'Deshacer', onClick: () => {
+      window.dispatchEvent(new CustomEvent('envio-en-curso', { detail: false }));
       retirarEnvioReciente(idReciente);
       const p = pendingSendMap.get(winId); if (p) { clearTimeout(p.timerId); pendingSendMap.delete(winId); }
       void soltarDeLaCola();
@@ -783,7 +790,7 @@ export function ComposePanel({ win }: Props) {
       }
     };
     // Pase lo que pase (enviado, en cola o fallido), la fila provisional de «Enviados» se retira.
-    const timerId = setTimeout(() => { void alVencer().finally(() => retirarEnvioReciente(idReciente)); }, SEGUNDOS_PARA_ARREPENTIRSE * 1000);
+    const timerId = setTimeout(() => { void alVencer().finally(() => { retirarEnvioReciente(idReciente); window.dispatchEvent(new CustomEvent('envio-en-curso', { detail: false })); }); }, SEGUNDOS_PARA_ARREPENTIRSE * 1000);
     pendingSendMap.set(winId, { timerId, toastId });
   // «sensitivity» y «fromEmail» deben estar aquí: sin ellos, la etiqueta o el remitente elegidos justo antes de
   // pulsar «Enviar» no llegaban al envío (el correo «Confidencial» salía sin su franja; hallazgo de Andes, 15/11/2026).
@@ -1426,7 +1433,21 @@ export function ComposePanel({ win }: Props) {
         <FirmaRedaccion html={signatureHtml} onCambiar={setSignatureHtml} editor={editor} />
         {/* Contenido citado (reply/forward) — se muestra DESPUES de la firma */}
         {/* 07/11/2026: no se modifica (antifraude) pero se puede resaltar/subrayar (CitaMarcable.tsx) */}
-        {quotedHtml && <CitaMarcable html={quotedHtml} onCambiar={setQuotedHtml} />}
+        {quotedHtml && (
+          <div>
+            {/* Quitar TODA la cita esta permitido (no falsifica a nadie); EDITARLA no (antifraude). 30/11/2026 */}
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { if (window.confirm('¿Borrar el texto del correo anterior? Quedará solo lo que usted escriba; los destinatarios y el asunto no cambian.')) setQuotedHtml(''); }}
+              className="mt-2 mb-1 text-[12px] text-[#605e5c] hover:text-[#a4262c] underline"
+              title="Quita el correo citado (el historial). No se puede editar, pero sí quitarlo entero."
+            >
+              Borrar el texto anterior
+            </button>
+            <CitaMarcable html={quotedHtml} onCambiar={setQuotedHtml} />
+          </div>
+        )}
       </div>
 
       <IndicadorOrtografia idioma={ortografia.idioma} manual={ortografia.manual} onCambiar={ortografia.elegir} />
