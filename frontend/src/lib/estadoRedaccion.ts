@@ -88,7 +88,12 @@ export function redaccionVacia(e: Pick<EstadoRedaccion, 'to' | 'cc' | 'bcc' | 's
 function archivoABase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onload = () => {
+      const b64 = String(reader.result).split(',')[1] ?? '';
+      // Integridad (03/12/2026): no guardar/enviar una lectura vacia de un archivo no vacio.
+      if (file.size > 0 && b64.length === 0) { reject(new Error('Lectura incompleta de ' + file.name)); return; }
+      resolve(b64);
+    };
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
