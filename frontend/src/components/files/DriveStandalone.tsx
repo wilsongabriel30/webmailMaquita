@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
 import { FilesView } from './FilesView';
+import { desactivarPush } from '../../lib/webpush';
 
 /* Almacén como PRODUCTO independiente (estilo Google Drive):
    URL propia (/drive), pantalla completa solo de archivos, y el lanzador de
@@ -38,6 +39,7 @@ export function DriveStandalone() {
   }, []);
 
   const cerrarSesion = async () => {
+    await desactivarPush();   // quitar la suscripcion push de ESTE equipo antes de cerrar
     try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); } catch { /* la cookie expira sola */ }
     logoutStore();
     navigate('/login');

@@ -506,6 +506,13 @@ async def logout_all(
         username,
         "cerrar_todas",
     )
+    # Quitar las suscripciones push de TODOS los equipos del usuario (no dejar notificaciones vivas).
+    try:
+        from app.push import service as _push_service
+
+        await _push_service.borrar_de_usuario(request.app.state.db_pool, username)
+    except Exception:
+        pass
     quitar_cookies_sesion(response, request)
     return {"message": "Todas las sesiones cerradas"}
 

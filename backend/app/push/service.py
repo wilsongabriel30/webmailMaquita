@@ -61,6 +61,11 @@ async def borrar(db, endpoint):
     await db.execute("DELETE FROM push_subscriptions WHERE endpoint = $1", endpoint)
 
 
+async def borrar_de_usuario(db, username):
+    """Quita TODAS las suscripciones push de un usuario (p. ej. al cerrar todas sus sesiones)."""
+    await db.execute("DELETE FROM push_subscriptions WHERE username = $1", username)
+
+
 def _enviar_sync(sub, payload):
     webpush(
         subscription_info=sub,

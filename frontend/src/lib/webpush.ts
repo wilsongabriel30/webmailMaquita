@@ -48,3 +48,23 @@ export async function activarPush(): Promise<void> {
     /* push es opcional: jamás romper la app */
   }
 }
+
+/**
+ * Desactiva el push de ESTE equipo al cerrar sesion: quita la suscripcion del servidor y del
+ * navegador para que no sigan llegando notificaciones de este usuario (clave en equipos
+ * compartidos: no dejar notificaciones ajenas). Silencioso; nunca rompe el cierre de sesion.
+ */
+export async function desactivarPush(): Promise<void> {
+  try {
+    if (!('serviceWorker' in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (!sub) return;
+    const endpoint = sub.endpoint;
+    // Borrar en el servidor ANTES de cerrar la sesion (necesita la sesion viva).
+    try { await api.post('/push/unsubscribe', { endpoint }); } catch { /* da igual */ }
+    try { await sub.unsubscribe(); } catch { /* da igual */ }
+  } catch {
+    /* push es opcional: nunca romper el cierre de sesion */
+  }
+}
