@@ -63,6 +63,7 @@ interface MailState {
   pageSize: number;
   blockRemoteImages: boolean;
   density: 'compact' | 'medium' | 'full' | 'linea';
+  accionesHover: boolean;
   /** Qué va primero en cada fila: el asunto (como siempre) o el nombre de la persona (06/11/2026). */
   ordenFila: OrdenFila;
   setOrdenFila: (o: OrdenFila) => void;
@@ -71,6 +72,7 @@ interface MailState {
   previewLines: 1 | 2 | 3;
   messageListWidth: number;
   setDensity: (d: 'compact' | 'medium' | 'full' | 'linea') => void;
+  setAccionesHover: (v: boolean) => void;
   setPreviewLines: (lines: 1 | 2 | 3) => void;
   setReadingPane: (p: 'right' | 'bottom' | 'off' | 'fullscreen' | 'popout') => void;
   setPageSize: (n: number) => void;
@@ -163,6 +165,11 @@ function leerPreviewLinesGuardado(): 1 | 2 | 3 {
   return 1;
 }
 
+// Iconos de acciones al pasar el mouse: preferencia de cuenta, APAGADA por defecto (03/12/2026).
+function leerAccionesHoverGuardado(): boolean {
+  try { return localStorage.getItem('maquita_acciones_hover') === '1'; } catch { return false; }
+}
+
 /** Ancho normal del panel de carpetas. */
 export const ANCHO_CARPETAS_NORMAL = 220;
 
@@ -195,12 +202,14 @@ export const useMailStore = create<MailState>((set, get) => ({
   pageSize: 50,
   blockRemoteImages: false,
   density: leerDensidadGuardada(),
+  accionesHover: leerAccionesHoverGuardado(),
   ordenFila: leerOrdenFilaGuardado(),
   setOrdenFila: (o) => { try { localStorage.setItem('maquita_orden_fila', o); } catch { /* ignore */ } set({ ordenFila: o }); },
   showMyDay: (() => { try { return localStorage.getItem('maquita_mi_dia') === '1'; } catch { return false; } })(),
   previewLines: leerPreviewLinesGuardado(),
   messageListWidth: (typeof window !== 'undefined' && Number(localStorage.getItem('maquita_list_width'))) || 360,
   setDensity: (d) => { try { localStorage.setItem('maquita_densidad', d); } catch { /* ignore */ } set({ density: d }); },
+  setAccionesHover: (v) => { try { localStorage.setItem('maquita_acciones_hover', v ? '1' : '0'); } catch { /* ignore */ } set({ accionesHover: v }); },
   setShowMyDay: (v) => { try { localStorage.setItem('maquita_mi_dia', v ? '1' : '0'); } catch { /* ignore */ } set({ showMyDay: v }); },
   setPreviewLines: (lines) => { try { localStorage.setItem('maquita_preview_lines', String(lines)); } catch { /* ignore */ } set({ previewLines: lines }); },
   setReadingPane: (p) => set({ readingPane: p }),

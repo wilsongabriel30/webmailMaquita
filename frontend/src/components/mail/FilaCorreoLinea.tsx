@@ -18,6 +18,8 @@ import { AvatarFoto } from '../common/AvatarFoto';
 export interface FilaCorreoLineaProps {
   /** true = el asunto va antes que el nombre (06/11/2026) */
   asuntoPrimero?: boolean;
+  /** Mostrar iconos de acciones al pasar el mouse (preferencia de cuenta, apagada por defecto). */
+  accionesHover?: boolean;
   msg: MessageSummary;
   idx: number;
   nombre: string;
@@ -151,7 +153,7 @@ export const FilaCorreoLinea = memo(function FilaCorreoLinea(p: FilaCorreoLineaP
       </div>
 
       {/* Fecha: se oculta al pasar el ratón para dejar sitio a las acciones rápidas */}
-      <span className={`text-[12px] w-[72px] text-right shrink-0 group-hover:invisible ${noLeido ? 'font-semibold text-[#0078d4]' : 'text-[#605e5c]'}`}>{p.fecha}</span>
+      <span className={`text-[12px] w-[72px] text-right shrink-0 ${p.accionesHover ? 'group-hover:invisible' : ''} ${noLeido ? 'font-semibold text-[#0078d4]' : 'text-[#605e5c]'}`}>{p.fecha}</span>
 
       {/* Bandera */}
       <button onClick={p.onBandera} title={msg.flagged ? 'Quitar marca' : 'Marcar'}
@@ -159,13 +161,15 @@ export const FilaCorreoLinea = memo(function FilaCorreoLinea(p: FilaCorreoLineaP
         <Icono d={flagIcon} filled={!!msg.flagged} className="w-[13px] h-[13px]" />
       </button>
 
-      {/* Acciones rápidas (escritorio) */}
+      {/* Acciones rápidas (escritorio) — preferencia de cuenta, apagada por defecto */}
+      {p.accionesHover && (
       <div className="hidden group-hover:flex max-md:hidden items-center gap-0.5 absolute right-7 top-[3px] bg-[#f3f2f1] rounded shadow-sm border border-[#e1dfdd] px-0.5">
         <Rapida d={unreadIcon} title={msg.seen ? 'Marcar como no leído' : 'Marcar como leído'} onClick={p.onLeido} />
         {p.onFijar && <Rapida d={pinIcon} title={p.fijado ? 'Desanclar' : 'Anclar arriba'} filled={p.fijado} onClick={p.onFijar} />}
         <Rapida d={archiveIcon} title="Archivar" onClick={p.onArchivar} />
         <Rapida d={deleteIcon} title="Eliminar" onClick={p.onEliminar} />
       </div>
+      )}
     </div>
   );
 });

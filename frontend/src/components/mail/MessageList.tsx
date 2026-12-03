@@ -259,6 +259,7 @@ export function MessageList() {
   const etiquetaFiltro = useMailStore(s => s.etiquetaFiltro);
   const openCompose = useMailStore(s => s.openCompose);
   const density = useMailStore(s => s.density);
+  const accionesHover = useMailStore(s => s.accionesHover);
   const asuntoPrimero = useMailStore(s => s.ordenFila) !== 'remitente';
   const setOrdenFila = useMailStore(s => s.setOrdenFila);
   // Cabecera de columnas arrastrable (06/11/2026): soltar «De» sobre «Asunto» (o al revés) intercambia el orden.
@@ -1039,7 +1040,7 @@ export function MessageList() {
     if (unaLinea) {
       const spam = spamResults.find(s => s.uid === msg.uid);
       return (
-        <FilaCorreoLinea key={msg.uid} msg={msg} threadCount={threadCount} idx={idx} asuntoPrimero={asuntoPrimero} onDoubleClick={() => soloSeleccionar ? handleSelect(msg.uid) : abrirMensajeEnVentana(msg.folder || currentFolder, msg.uid)}
+        <FilaCorreoLinea key={msg.uid} msg={msg} threadCount={threadCount} idx={idx} asuntoPrimero={asuntoPrimero} accionesHover={accionesHover} onDoubleClick={() => soloSeleccionar ? handleSelect(msg.uid) : abrirMensajeEnVentana(msg.folder || currentFolder, msg.uid)}
           nombre={nombreQuien} iniciales={getInitials(quien, avatarMap)} fotoUrl={avatarMap[extractEmail(quien)]?.photo_url}
           color={getColor(quien)} fecha={fecha} activo={active} marcado={checked}
           fijado={pinnedSet.has(pinKey(currentFolder, msg.uid))} esSpam={!!spam} motivoSpam={spam?.reasons?.join(', ')}
@@ -1132,7 +1133,7 @@ export function MessageList() {
                   <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
                 </svg>
               )}
-              {asuntoPrimero && <span className="text-[11px] text-[#605e5c] group-hover:hidden">{fecha}</span>}
+              {asuntoPrimero && <span className={`text-[11px] text-[#605e5c] ${accionesHover ? 'group-hover:hidden' : ''}`}>{fecha}</span>}
             </div>
           </div>
           <div className="flex items-center gap-1.5 min-w-0">
@@ -1141,7 +1142,7 @@ export function MessageList() {
             </p>
             {!asuntoPrimero && <EtiquetasFila etiquetas={msgLabelsMap[claveEtiquetas(msg, currentFolder)] || []} />}
             {/* Hora de recibido junto al asunto, como Hotmail (06/11/2026) */}
-            {!asuntoPrimero && <span className={`ml-auto pl-2 text-[11px] shrink-0 group-hover:hidden ${!msg.seen ? 'text-[#0078d4] font-semibold' : 'text-[#605e5c]'}`}>{fecha}</span>}
+            {!asuntoPrimero && <span className={`ml-auto pl-2 text-[11px] shrink-0 ${accionesHover ? 'group-hover:hidden' : ''} ${!msg.seen ? 'text-[#0078d4] font-semibold' : 'text-[#605e5c]'}`}>{fecha}</span>}
           </div>
           <p
             className={`text-[12px] text-[#605e5c] leading-[16px] ${previewLines === 1 ? 'truncate' : ''}`}
@@ -1166,7 +1167,8 @@ export function MessageList() {
           </button>
         </div>
 
-        {/* Quick actions on hover */}
+        {/* Quick actions on hover (preferencia de cuenta, apagada por defecto) */}
+        {accionesHover && (
         <div className="hidden group-hover:flex max-md:hidden items-start gap-0.5 absolute right-2 top-1 bg-[#f3f2f1] rounded shadow-sm border border-[#e1dfdd] p-0.5">
           {/* Orden de Outlook (07/11/2026): leído, bandera, chincheta, archivar y eliminar */}
           <QA icon={unreadIcon} title={msg.seen ? 'Marcar como no leído' : 'Marcar como leído'}
@@ -1178,11 +1180,12 @@ export function MessageList() {
           <QA icon={archiveIcon} title="Archivar" onClick={e => { e.stopPropagation(); quickAction(msg.uid, 'archive'); }} />
           <QA icon={deleteIcon} title="Eliminar" onClick={e => { e.stopPropagation(); quickAction(msg.uid, currentFolder === 'Trash' ? 'delete' : 'move', 'Trash'); }} />
         </div>
+        )}
       </div>
     );
   // msgLabelsMap: sin él la fila leía las etiquetas de un cierre viejo y el chip no se repintaba
   // al asignar o quitar desde el menú (prueba Playwright, 05/11/2026).
-  }, [selectedMessage?.uid, selectedUids, previewLines, density, unaLinea, asuntoPrimero, soloSeleccionar, activeIndex, currentFolder, avatarMap, folders, spamResults, filter, activeTab, priorityMap, msgLabelsMap, pinnedSet]);
+  }, [selectedMessage?.uid, selectedUids, previewLines, density, unaLinea, asuntoPrimero, soloSeleccionar, activeIndex, currentFolder, avatarMap, folders, spamResults, filter, activeTab, priorityMap, msgLabelsMap, pinnedSet, accionesHover]);
 
   /* ---- Render thread group (conversation mode) ---- */
   const renderThreadGroup = (group: ThreadGroup, gIdx: number) => {

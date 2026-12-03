@@ -47,6 +47,10 @@ const PANELES: Opcion<Panel>[] = [
   { valor: 'bottom', etiqueta: 'Abajo' },
   { valor: 'off', etiqueta: 'Apagado' },
 ];
+const ACCIONES_HOVER: Opcion<string>[] = [
+  { valor: 'no', etiqueta: 'Ocultar' },
+  { valor: 'si', etiqueta: 'Mostrar' },
+];
 
 interface Props {
   /** Avisa a Configuración de que cambió el panel de lectura (para que «General» no guarde el anterior). */
@@ -57,6 +61,7 @@ export function Apariencia({ alCambiarPanel }: Props) {
   const modo = useThemeStore((s) => s.modo);
   const oscuro = useThemeStore((s) => s.dark);
   const densidad = useMailStore((s) => s.density);
+  const accionesHover = useMailStore((s) => s.accionesHover);
   const panel = useMailStore((s) => s.readingPane);
   const [color, setColor] = useState(acentoElegido);
   const [escala, setEscala] = useState<Escala>(escalaActual);
@@ -77,6 +82,7 @@ export function Apariencia({ alCambiarPanel }: Props) {
   const cambiarTema = (m: ModoTema) => { useThemeStore.getState().setModo(m); guardarYa(); };
   const cambiarEscala = (v: Escala) => { aplicarEscala(v); setEscala(v); guardarYa(); };
   const cambiarDensidad = (d: Densidad) => { useMailStore.getState().setDensity(d); void guardarVistaAhora(); };
+  const cambiarAccionesHover = (v: boolean) => { useMailStore.getState().setAccionesHover(v); void guardarVistaAhora(); };
   const cambiarPanel = (p: Panel) => {
     useMailStore.getState().setReadingPane(p);
     alCambiarPanel?.(p);
@@ -89,6 +95,7 @@ export function Apariencia({ alCambiarPanel }: Props) {
     aplicarEscala(100); setEscala(100);
     guardarYa();
     cambiarDensidad('medium');
+    useMailStore.getState().setAccionesHover(false);
     cambiarPanel('right');
     showToast('Su correo volvió al aspecto institucional');
   };
@@ -115,6 +122,9 @@ export function Apariencia({ alCambiarPanel }: Props) {
 
       <GrupoOpciones titulo="Lista de correos" ayuda="Cuánto espacio ocupa cada correo en la lista. Con «Una línea» caben más correos en la pantalla."
         opciones={DENSIDADES} valor={densidad} alElegir={cambiarDensidad} />
+
+      <GrupoOpciones titulo="Iconos de acciones al pasar el mouse" ayuda="Muestra atajos (leer, bandera, archivar, eliminar…) sobre cada correo al pasar el ratón. Apagado, la fecha queda siempre visible; las mismas acciones siguen en la barra de arriba y en el menú del clic derecho."
+        opciones={ACCIONES_HOVER} valor={accionesHover ? 'si' : 'no'} alElegir={(v) => cambiarAccionesHover(v === 'si')} />
 
       <GrupoOpciones titulo="Panel de lectura" ayuda="Dónde se muestra el correo que usted selecciona en la lista."
         opciones={PANELES} valor={panelElegido} alElegir={cambiarPanel} />

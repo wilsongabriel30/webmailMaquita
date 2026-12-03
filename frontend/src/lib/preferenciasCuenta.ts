@@ -21,6 +21,7 @@ export const CLAVES_DE_CUENTA: string[] = [
   'webmail.carpetasFavoritas.v2', 'webmail.ordenLista',
   'sidebar_secciones_plegadas', 'sidebar.etiquetas.plegado',
   'ortografia-por-mensaje',
+  'maquita_acciones_hover',   // Apariencia: iconos de acciones al pasar el mouse (03/12/2026)
   'almacen_modo_vista', 'almacen_vista_dividida',
   'seguimiento.modo', 'tareas.modo', 'tareas-modo-vista',
 ];
