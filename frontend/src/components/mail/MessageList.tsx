@@ -30,6 +30,7 @@ import { anotarSiNoHayBuzonVirtual } from '../../lib/buzonVirtual';
 import { copiasRepetidas } from '../../lib/copiasEnTodo';
 import { AvisoCopiasOcultas } from './AvisoCopiasOcultas';
 import { useEtiquetasContextual } from '../labels/useEtiquetasContextual';
+import { quitarDeEtiquetaActual } from '../labels/quitarDeEtiqueta';
 import { EtiquetasFila } from './EtiquetasFila';
 import { AvisoErrorCarga, type MotivoErrorCarga } from './AvisoErrorCarga';
 import { esLimiteDePeticiones } from '../../api/errorApi';
@@ -319,6 +320,8 @@ export function MessageList() {
   const [spamResults, setSpamResults] = useState<{ uid: number; score: number; reasons: string[] }[]>([]);
   const lastClickIdx = useRef<number>(-1);
   const prevTotalRef = useRef<number>(0);
+  // Ultimo correo que se pidio abrir: si se abre otro durante la espera del hilo, no pintar el viejo (03/12).
+  const uidAbriendoRef = useRef<number>(-1);
   const scrollRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   // Mide el ancho real del panel de lista (cambia al mover el separador o al abrir/cerrar el panel de lectura).
@@ -414,7 +417,7 @@ export function MessageList() {
     };
     api.get<MessagesResponse>(`/mail/messages/${encodeURIComponent(currentFolder)}?${p}`)
       .then(r => {
-      if (!vigente()) return;
+      if (!vigente()) { if (useMailStore.getState().currentFolder === currentFolder) useMailStore.getState().setLoadingMessages(false); return; }
       setErrorCarga(false);
       if (filter === 'all' && prevTotalRef.current > 0 && r.total > prevTotalRef.current && currentFolder === 'INBOX') {
         const newCount = r.total - prevTotalRef.current;
@@ -445,7 +448,7 @@ export function MessageList() {
       setMessages(lista, r.total, r.page);
     }).catch(async (err) => {
       console.error(err);
-      if (!vigente()) return;
+      if (!vigente()) { if (useMailStore.getState().currentFolder === currentFolder) useMailStore.getState().setLoadingMessages(false); return; }
       // El servidor no tiene buzón virtual: se vuelve sola a la carpeta de antes (lib/busquedaGlobal.ts).
       if (currentFolder === CARPETA_VIRTUAL && anotarSiNoHayBuzonVirtual(err)) return;
       if ((esLimiteDePeticiones(err) || /429|Too Many/i.test(String(err?.message || err))) && useMailStore.getState().loadingMore) {
@@ -720,6 +723,7 @@ export function MessageList() {
     }
     setLoadingMessage(true);
     clearThread();
+    uidAbriendoRef.current = uid;
     try {
       // W-7: sin red se abre la copia descargada (últimos días en IndexedDB); si la petición falla
       // por conexión, también se intenta la copia antes de avisar que no se pudo abrir.
@@ -745,11 +749,15 @@ export function MessageList() {
         setLoadingMessage(false);
         return;
       }
-      setSelectedMessage(msg);
-      // If in conversations mode and message has a thread_id, fetch thread
+      // Abrir "bien a la primera" (03/12): si es conversacion, traer el hilo ANTES de pintar
+      // (con el "Cargando mensaje..." ya a la vista) y pintar UNA sola vez; tope 2,5 s para
+      // no dejar a nadie esperando.
       if (useMailStore.getState().viewMode === 'conversations' && msg.thread_id) {
-        fetchThreadMessages(msg.thread_id, msg.uid);
+        const hilo = fetchThreadMessages(msg.thread_id, msg.uid);
+        await Promise.race([hilo, new Promise(r => setTimeout(r, 2500))]);
       }
+      if (uidAbriendoRef.current !== uid) return;   // se abrio otro correo durante la espera
+      setSelectedMessage(msg);
       const wasUnseen = useMailStore.getState().messages.some(m => m.uid === uid && !m.seen);
       const updated = useMailStore.getState().messages.map(m => m.uid === uid ? { ...m, seen: true, flags: m.flags.includes('\\Seen') ? m.flags : [...m.flags, '\\Seen'] } : m);
       useMailStore.getState().setMessages(updated, totalMessages, currentPage);
@@ -955,6 +963,8 @@ export function MessageList() {
     { label: msg.seen ? 'Marcar como no leído' : 'Marcar como leído', icon: unreadIcon, onClick: () => quickAction(msg.uid, msg.seen ? 'mark_unread' : 'mark_read') },
     { label: msg.flagged ? 'Quitar marca' : 'Marcar con bandera', icon: flagIcon, onClick: () => handleFlag(msg.uid, msg.flagged) },
     etiquetasCtx.itemMenu(msg, msgLabelsMap[claveEtiquetas(msg, currentFolder)] || []),
+    // En la vista de una etiqueta: quitársela sin borrar el correo (pedido de Dirección, 19/11/2026).
+    ...(etiquetaFiltro ? [{ label: 'Quitar de esta etiqueta', icon: 'M6 18L18 6M6 6l12 12', onClick: () => { void quitarDeEtiquetaActual([{ uid: msg.uid, folder: msg.folder }]); } }] : []),
     { label: '', icon: '', onClick: () => {}, divider: true },
     { label: 'Archivar', icon: archiveIcon, onClick: () => quickAction(msg.uid, 'archive') },
     {

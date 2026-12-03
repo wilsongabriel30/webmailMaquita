@@ -3,7 +3,7 @@
  * Opens via window.open() from calendar or other sections
  * Includes Toolbar ribbon (same as main mail) + ComposePanel
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ComposePanel } from '../compose/ComposePanel';
 import { Toolbar } from '../mail/Toolbar';
 import { ToastContainer } from '../common/ToastContainer';
@@ -31,6 +31,27 @@ export function ComposePopup() {
 
   const yaInicio = useRef(false);
   const tuvoRedaccion = useRef(false);
+  const enviandoRef = useRef(false);
+  const [enviando, setEnviando] = useState(false);
+
+  // La ventana aparte no se cierra mientras un envio sigue en curso (03/12): ComposePanel
+  // avisa con «envio-en-curso»; se mantiene abierta mostrando «Enviando...» hasta que termine.
+  useEffect(() => {
+    const h = (e: Event) => {
+      const activo = (e as CustomEvent<boolean>).detail === true;
+      enviandoRef.current = activo;
+      setEnviando(activo);
+    };
+    window.addEventListener('envio-en-curso', h);
+    return () => window.removeEventListener('envio-en-curso', h);
+  }, []);
+
+  // Tope de seguridad: si el envio no avisa que termino en 60 s, se deja de esperar.
+  useEffect(() => {
+    if (!enviando) return;
+    const t = setTimeout(() => { enviandoRef.current = false; setEnviando(false); }, 60000);
+    return () => clearTimeout(t);
+  }, [enviando]);
 
   // Al montar: si la ventana recibió datos de redacción (handoff desde la ventana principal),
   // abrir ESA redacción; si no, una nueva vacía. Una sola vez.
@@ -46,8 +67,8 @@ export function ComposePopup() {
   // cierra sola con window.close().
   useEffect(() => {
     if (composeWindows.length > 0) { tuvoRedaccion.current = true; return; }
-    if (tuvoRedaccion.current && user) { try { window.close(); } catch { /* vacío */ } }
-  }, [composeWindows, user]);
+    if (tuvoRedaccion.current && user && !enviandoRef.current) { try { window.close(); } catch { /* vacío */ } }
+  }, [composeWindows, user, enviando]);
 
   // If minimized, auto-restore (popup has no minimized bar)
   useEffect(() => {
@@ -81,7 +102,7 @@ export function ComposePopup() {
         ) : (
           <div className="flex-1 flex items-center justify-center text-[#605e5c] text-[14px] py-8">
             <div className="animate-spin w-6 h-6 border-2 border-[#0078d4] border-t-transparent rounded-full mr-3" />
-            Iniciando editor...
+            {enviando ? 'Enviando el correo…' : 'Iniciando editor...'}
           </div>
         )}
       </div>

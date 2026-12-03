@@ -75,6 +75,10 @@ async function cargarAdjuntosDeMensaje(folder: string, uid: number, adjuntos: At
       const res = await fetch(url, { credentials: 'include' });
       if (!res.ok) continue;
       const blob = await res.blob();
+      // Integridad (03/12/2026): si el servidor devolvio el adjunto TRUNCADO o un error
+      // pequeno (paso durante la inestabilidad del correo del 02/12), el blob llega de pocos
+      // bytes. NO crear un "stub" que luego se enviaria vacio: se descarta y el redactor avisa.
+      if (blob.size < 64 || (a.size > 0 && blob.size < a.size * 0.5)) continue;
       const file = new File([blob], a.filename, { type: a.content_type || blob.type || 'application/octet-stream' });
       resultado.push({ name: file.name, size: file.size, type: file.type, file });
     } catch { /* si uno falla, se conservan los demás */ }
