@@ -81,6 +81,21 @@ async def _audit_signature(
 
 
 @router.get("")
+async def _nombre_mostrar(db, username: str) -> str:
+    """Nombre a mostrar cuando no hay uno guardado: la persona del cargo / nombre legible de la
+    nómina (user_profiles), NUNCA el usuario crudo (04/12/2026)."""
+    try:
+        r = await db.fetchrow(
+            "SELECT COALESCE(TRIM(display_name), '') AS n FROM user_profiles WHERE lower(user_email) = lower($1)",
+            username,
+        )
+        if r and r["n"]:
+            return r["n"]
+    except Exception:
+        pass
+    return username.split("@")[0].replace(".", " ").title()
+
+
 async def get_settings(request: Request, username: str = Depends(get_current_user)):
     db = request.app.state.db_pool
     row = await db.fetchrow(
@@ -95,12 +110,10 @@ async def get_settings(request: Request, username: str = Depends(get_current_use
                 result["vista"] = {}
         # Fallback: if display_name is empty, use email local part
         if not result.get("display_name"):
-            result["display_name"] = username.split("@")[0].replace(".", " ").title()
+            result["display_name"] = await _nombre_mostrar(db, username)
         return result
     # Return defaults
-    return UserSettings(
-        display_name=username.split("@")[0].replace(".", " ").title()
-    ).model_dump()
+    return UserSettings(display_name=await _nombre_mostrar(db, username)).model_dump()
 
 
 @router.put("")
@@ -109,12 +122,10 @@ async def update_settings(
 ):
     db = request.app.state.db_pool
     # Solo cambia lo que llega en la petición; lo demás conserva lo guardado (11/11/2026).
-    preferencias_parciales.completar(
-        body,
-        await db.fetchrow(
-            "SELECT * FROM user_preferences WHERE username = $1", username
-        ),
+    _prev = await db.fetchrow(
+        "SELECT * FROM user_preferences WHERE username = $1", username
     )
+    preferencias_parciales.completar(body, _prev)
     if body.acuse_lectura not in ("preguntar", "siempre", "nunca"):
         raise HTTPException(
             status_code=400, detail="Valor no válido para la confirmación de lectura"
@@ -150,6 +161,14 @@ async def update_settings(
         body.auto_reply_body,
         body.acuse_lectura,
     )
+    # Si la persona cambió su nombre a mano, se marca como manual (prioridad sobre la nómina, 04/12/2026).
+    _nuevo = (body.display_name or "").strip()
+    _viejo = ((_prev["display_name"] if _prev else "") or "").strip()
+    if _nuevo and _nuevo != _viejo:
+        await db.execute(
+            "UPDATE user_preferences SET display_name_fuente = 'manual' WHERE username = $1",
+            username,
+        )
     if body.vista is not None:
         await db.execute(
             # Se FUSIONA por clave: cada parte de la interfaz guarda solo lo suyo (11/11/2026).
@@ -177,7 +196,7 @@ async def get_signature(request: Request, username: str = Depends(get_current_us
         dn = (
             pref_row["display_name"]
             if pref_row and pref_row["display_name"]
-            else username.split("@")[0].replace(".", " ").title()
+            else await _nombre_mostrar(db, username)
         )
         sig_html = sig_row["html_content"]
         # Clean any unreplaced template variables
@@ -196,7 +215,7 @@ async def get_signature(request: Request, username: str = Depends(get_current_us
 
         sig_html = _re.sub(r"\{\{[A-Z0-9_]+\}\}", "", sig_html)
         return {"display_name": row["display_name"], "signature_html": sig_html}
-    return {"display_name": username.split("@")[0], "signature_html": ""}
+    return {"display_name": await _nombre_mostrar(db, username), "signature_html": ""}
 
 
 # -- Multiple Signatures CRUD --

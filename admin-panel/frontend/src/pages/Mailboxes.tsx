@@ -47,10 +47,14 @@ export function Mailboxes() {
   const [editBox, setEditBox] = useState<Mailbox | null>(null);
   const [editBoxForm, setEditBoxForm] = useState({ name: "", quota_mb: 0, phone: "", email_other: "" });
   const [editBoxError, setEditBoxError] = useState("");
+  const [nombreRem, setNombreRem] = useState<{ display_name: string; fuente: string }>({ display_name: "", fuente: "" });
+  const [nombreRemEdit, setNombreRemEdit] = useState("");
   const openEditBox = (m: Mailbox) => {
     setEditBox(m);
     setEditBoxForm({ name: m.name || "", quota_mb: Math.round((m.quota || 0) / 1048576), phone: m.phone || "", email_other: m.email_other || "" });
     setEditBoxError("");
+    setNombreRem({ display_name: "", fuente: "" }); setNombreRemEdit("");
+    api.get<any>(`/mailboxes/${encodeURIComponent(m.username)}/detail`).then((d) => { setNombreRem({ display_name: d.display_name || "", fuente: d.display_name_fuente || "" }); setNombreRemEdit(d.display_name || ""); }).catch(() => {});
   };
   const saveEditBox = async () => {
     if (!editBox) return;
@@ -67,6 +71,21 @@ export function Mailboxes() {
     } catch (e: any) {
       setEditBoxError(e.message || "Error al guardar");
     }
+  };
+  const refrescarNombreRem = async (u: string) => {
+    try { const d = await api.get<any>(`/mailboxes/${encodeURIComponent(u)}/detail`); setNombreRem({ display_name: d.display_name || "", fuente: d.display_name_fuente || "" }); setNombreRemEdit(d.display_name || ""); } catch { /* */ }
+  };
+  const guardarNombreRem = async () => {
+    if (!editBox) return;
+    const nombre = nombreRemEdit.trim();
+    if (!nombre) { setEditBoxError("El nombre del remitente es obligatorio"); return; }
+    try { await api.put(`/mailboxes/${encodeURIComponent(editBox.username)}/nombre-remitente`, { name: nombre }); await refrescarNombreRem(editBox.username); }
+    catch (e: any) { setEditBoxError(e.message || "Error al fijar el nombre"); }
+  };
+  const volverNomina = async () => {
+    if (!editBox) return;
+    try { await api.put(`/mailboxes/${encodeURIComponent(editBox.username)}/nombre-remitente`, { usar_nomina: true }); await refrescarNombreRem(editBox.username); }
+    catch (e: any) { setEditBoxError(e.message || "Error"); }
   };
 
   // Grupos del usuario
@@ -606,6 +625,17 @@ export function Mailboxes() {
             <div>
               <label className="block text-xs text-ms-gray-90 mb-1">Correo alterno (recuperación)</label>
               <input value={editBoxForm.email_other} onChange={(e) => setEditBoxForm({ ...editBoxForm, email_other: e.target.value })} title="Correo alterno personal del titular. Se usa para recuperación de contraseña." className="w-full px-3 py-2 border border-ms-gray-40 rounded text-sm focus:outline-none focus:border-ms-blue" />
+            </div>
+            <div className="border-t border-ms-gray-30 pt-3">
+              <label className="block text-xs text-ms-gray-90 mb-1">Nombre del remitente (lo ven quienes reciben el correo)</label>
+              <input value={nombreRemEdit} onChange={(e) => setNombreRemEdit(e.target.value)} title="Nombre visible en el remitente, la firma y el calendario de este buzón. En un buzón de cargo sale de la nómina: la persona que hoy ocupa el cargo." className="w-full px-3 py-2 border border-ms-gray-40 rounded text-sm focus:outline-none focus:border-ms-blue" />
+              <div className="flex items-center justify-between mt-1 gap-2">
+                <span className="text-[11px] text-ms-gray-90">{nombreRem.fuente === "manual" ? "Fijado a mano (prioridad sobre la nómina)" : nombreRem.fuente === "nomina" ? "Automático: persona del cargo (nómina)" : nombreRem.fuente === "cargo" ? "Automático: nombre del cargo" : "Automático desde la nómina"}</span>
+                <div className="flex gap-3 shrink-0">
+                  {nombreRem.fuente === "manual" && <button onClick={volverNomina} title="Devuelve el control a la nómina: el nombre volverá a actualizarse solo cuando cambie la persona del cargo." className="text-[11px] text-ms-blue underline">Volver al de la nómina</button>}
+                  <button onClick={guardarNombreRem} title="Fija este nombre a mano para el buzón (tiene prioridad sobre la nómina)." className="text-[11px] text-ms-blue underline">Fijar a mano</button>
+                </div>
+              </div>
             </div>
             <CuentasAsignadasBuzon persona={editBox.username} />
             {editBoxError && <div className="text-ms-red text-xs">{editBoxError}</div>}

@@ -805,8 +805,11 @@ class CalendarService:
         from email.mime.base import MIMEBase
         from email.mime.multipart import MIMEMultipart
         from email.mime.text import MIMEText
-        from email.utils import formatdate
+        from email.utils import formataddr, formatdate
 
+        from app.mail.services.nombre_remitente import nombre_para_envio
+
+        organizer_name = await nombre_para_envio(db, organizer) or organizer
         for att in attendees:
             email = att if isinstance(att, str) else att.get("email", "")
             if not email or email == organizer:
@@ -910,7 +913,7 @@ class CalendarService:
 
                 msg = MIMEMultipart("alternative")
                 msg["Subject"] = f"Invitación: {event_row['summary']}"
-                msg["From"] = organizer
+                msg["From"] = formataddr((organizer_name, organizer))
                 msg["To"] = email
                 msg["Date"] = formatdate(localtime=True)
 
@@ -949,6 +952,7 @@ class CalendarService:
                             "attendees": list(attendees),
                             "method": "REQUEST",
                             "organizer": organizer,
+                            "organizer_name": organizer_name,
                         }
                     )
                     cal_part = MIMEText(ics, "calendar", "utf-8")
@@ -988,6 +992,9 @@ class CalendarService:
         )
         if not row:
             raise ValueError("Evento no encontrado")
+        from app.mail.services.nombre_remitente import nombre_para_envio
+
+        organizer_name = await nombre_para_envio(db, user) or user
         attendees_raw = row["attendees"]
         if isinstance(attendees_raw, str):
             import json as _json
@@ -1178,6 +1185,7 @@ class CalendarService:
                             "attendees": _att_list,
                             "method": "REQUEST",
                             "organizer": user,
+                            "organizer_name": organizer_name,
                         }
                     )
                     cal_part = MIMEText(ics, "calendar", "utf-8")

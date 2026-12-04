@@ -69,6 +69,14 @@ async def get_mailbox_detail(username: str, request: Request, admin: dict = Depe
         raise HTTPException(404)
     result = dict(row)
     result.pop("password", None)
+    pref = await db.fetchrow(
+        "SELECT display_name, display_name_fuente FROM user_preferences WHERE username = $1",
+        username,
+    )
+    result["display_name"] = (pref["display_name"] if pref else "") or ""
+    result["display_name_fuente"] = (
+        pref["display_name_fuente"] if pref and pref["display_name_fuente"] else ""
+    )
     try:
         result["quota_usage"] = await get_quota(username)
     except Exception:
@@ -78,6 +86,51 @@ async def get_mailbox_detail(username: str, request: Request, admin: dict = Depe
     except Exception:
         result["folders"] = []
     return result
+
+
+@router.put("/{username:path}/nombre-remitente")
+async def set_nombre_remitente(username: str, request: Request, admin: dict = Depends(require_role("superadmin", "admin"))):
+    """Nombre visible (remitente/firma/calendario) del buzón. 'manual' = lo fija Tecnología y
+    tiene prioridad sobre la nómina; usar_nomina devuelve el control a la nómina/cargo (04/12/2026)."""
+    db = _db(request)
+    if not await db.fetchrow("SELECT 1 FROM mailbox WHERE username = $1", username):
+        raise HTTPException(404, "Buzón no encontrado")
+    data = await request.json()
+    if data.get("usar_nomina"):
+        await db.execute(
+            """
+            WITH r AS (
+              SELECT COALESCE(NULLIF(trim(pr.display_name), ''),
+                              initcap(replace(split_part(m.username, '@', 1), '.', ' '))) AS nombre,
+                     CASE WHEN COALESCE(pr.fuente, '') IN ('nomina', 'nomina-nombre')
+                               AND NULLIF(trim(pr.display_name), '') IS NOT NULL
+                          THEN 'nomina' ELSE 'cargo' END AS fuente
+                FROM mailbox m LEFT JOIN user_profiles pr ON lower(pr.user_email) = lower(m.username)
+               WHERE lower(m.username) = lower($1))
+            INSERT INTO user_preferences (username, display_name, display_name_fuente, updated_at)
+            SELECT $1, r.nombre, r.fuente, now() FROM r
+            ON CONFLICT (username) DO UPDATE SET display_name = EXCLUDED.display_name,
+                 display_name_fuente = EXCLUDED.display_name_fuente, updated_at = now()
+            """,
+            username,
+        )
+    else:
+        nombre = (data.get("name") or "").strip()
+        if not nombre:
+            raise HTTPException(400, "El nombre es obligatorio")
+        await db.execute(
+            """
+            INSERT INTO user_preferences (username, display_name, display_name_fuente, updated_at)
+            VALUES ($1, $2, 'manual', now())
+            ON CONFLICT (username) DO UPDATE SET display_name = $2,
+                 display_name_fuente = 'manual', updated_at = now()
+            """,
+            username,
+            nombre,
+        )
+    await _audit(request, admin, "mailbox_display_name", username, {k: data.get(k) for k in ("name", "usar_nomina")})
+    row = await db.fetchrow("SELECT display_name, display_name_fuente FROM user_preferences WHERE username = $1", username)
+    return {"display_name": row["display_name"] if row else "", "display_name_fuente": (row["display_name_fuente"] if row and row["display_name_fuente"] else "")}
 
 
 @router.post("", status_code=201)
