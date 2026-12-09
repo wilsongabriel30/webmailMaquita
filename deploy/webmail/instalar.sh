@@ -341,6 +341,10 @@ install -m644 "${CFG}/cron-vigilante-falsos-positivos" /etc/cron.d/vigilante-fal
 # vienen de MAPAS que se generan desde la base del panel, no de una lista fija en el .lua: una
 # instalación que no los tenga manda a no deseado el correo legítimo de la casa (reportado 08/10/2026).
 install -m644 "${APP_DIR}/deploy/rspamd/maquita-antispoof.lua" /etc/rspamd/rspamd.local.lua
+# Marca «[FRAUDE PROBABLE]» en el asunto (puntaje sin publicidad >= 15); el webmail muestra el aviso rojo.
+mkdir -p /etc/rspamd/lua.local.d
+install -m644 "${APP_DIR}/deploy/rspamd/maq_fraude_probable.lua" /etc/rspamd/lua.local.d/maq_fraude_probable.lua
+[ -f /etc/rspamd/local.d/maps/redes_internas.map ] || { mkdir -p /etc/rspamd/local.d/maps; echo "# Redes públicas propias (una por línea): su correo no recibe [FRAUDE PROBABLE]" > /etc/rspamd/local.d/maps/redes_internas.map; }
 mkdir -p /etc/rspamd/local.d/maps
 install -m755 "${APP_DIR}/deploy/rspamd/sync-rspamd-maps.sh" /usr/local/sbin/sync-rspamd-maps.sh
 install -m644 "${APP_DIR}/deploy/rspamd/cron-sync-rspamd-maps" /etc/cron.d/sync-rspamd-maps
