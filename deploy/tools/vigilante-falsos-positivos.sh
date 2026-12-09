@@ -23,10 +23,23 @@ for u in $(sudo -u postgres psql -d maildb -tAc "select username from mailbox wh
     # Remitente = el propio buzón: es la suplantación típica de las extorsiones («A la espera del pago.»,
     # 03/11/2026, 49 buzones). Se queda en no deseado: nadie se escribe a sí mismo desde fuera.
     [ "$de" = "$u" ] && continue
+    # Cabeceras del correo (una sola lectura).
+    cab=$(doveadm fetch -u "$u" hdr mailbox Junk uid "$uid" 2>/dev/null)
+    # 09/12/2026: el resultado de rspamd va en X-Spamd-Result (cabecera plegada en varias líneas).
+    # Antes se buscaba X-Spam-Score/X-Rspamd-Score, que rspamd no pone: el tope de 15 nunca actuaba y
+    # se devolvían a la bandeja de entrada suplantaciones del dominio propio con más de 15 puntos.
+    resultado=$(printf '%s\n' "$cab" | awk 'BEGIN{IGNORECASE=1} /^X-Spamd-Result:/{f=1; printf "%s", $0; next} f&&/^[ \t]/{printf "%s", $0; next} f{exit}')
     # Puntaje de spam muy alto (el filtro de origen ya lo dio por spam sin duda): no se devuelve.
-    puntaje=$(doveadm fetch -u "$u" hdr mailbox Junk uid "$uid" 2>/dev/null \
-      | sed -nE 's/^X-(Spam|Rspamd)-Score: *(-?[0-9]+).*/\2/Ip' | sort -n | tail -1)
+    puntaje=$(printf '%s' "$resultado" | grep -oE '\[ *-?[0-9]+' | grep -oE -- '-?[0-9]+' | head -1)
+    [ -z "$puntaje" ] && puntaje=$(printf '%s\n' "$cab" | sed -nE 's/^X-(Spam|Rspamd)-Score: *(-?[0-9]+).*/\2/Ip' | sort -n | tail -1)
     [ "${puntaje:-0}" -ge "${PUNTAJE_MAX:-15}" ] && continue
+    # 04/11/2026: lo marcado como fraude (suplantación «Webmail», Teams, «[FRAUDE PROBABLE]»…) no se
+    # devuelve nunca, aunque el remitente sea conocido: una cuenta conocida puede estar comprometida.
+    printf '%s\n' "$cab" | grep -qi '^X-Maquita-Fraude:' && continue
+    # 09/12/2026: tampoco lo que el filtro vio como suplantación o remitente falsificado. «Conocido» se
+    # decide por el De, que cualquiera puede escribir: si el SPF falla o el DMARC del dominio pide
+    # rechazar/cuarentena, el De es falso y no vale como conocido.
+    printf '%s' "$resultado" | grep -qE '(MAQ_OWN_DOMAIN_SPOOF|MAQ_SUPLANTA_CORREO|MAQ_SUPLANTA_CORREO_DIRECTA|MAQ_TEAMS_FRAUDE|MAQ_TEAMS_SUPLANTA|MAQ_DOMINIO_PARECIDO|MAQ_TENANT_NEGRO|R_SPF_FAIL|DMARC_POLICY_REJECT|DMARC_POLICY_QUARANTINE)\(' && continue
     # ¿Este buzón le ha escrito antes a ese remitente? (Enviados = correspondencia real)
     conocido=0
     for mb in Sent Enviados "Sent Items"; do

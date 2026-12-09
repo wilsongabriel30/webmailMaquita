@@ -41,6 +41,7 @@ import TrackingNotice from './TrackingNotice';
 import AvisoFechaRemitente from './AvisoFechaRemitente';
 import { fechaMostrada } from '../../lib/fechaCorreo';
 import RemitenteExternoAviso from './RemitenteExternoAviso';
+import AvisoFraude, { esFraudeMarcado } from './AvisoFraude';
 import { EsperaIACorreo } from '../ai/EsperaIACorreo';
 import { AvisoResultadoIA, type ResultadoIA } from '../ai/AvisoResultadoIA';
 
@@ -1347,7 +1348,9 @@ const MessageView: React.FC = () => {
           />
         )}
 
-        <RemitenteExternoAviso email={senderEmail} nombre={senderName} />
+        <AvisoFraude asunto={msg.subject} />
+        {/* 09/12/2026: en un fraude no se ofrece «Marcar como conocido» (lo agregaría a contactos). */}
+        {!esFraudeMarcado(msg.subject) && <RemitenteExternoAviso email={senderEmail} nombre={senderName} />}
         <AvisoFechaRemitente msg={{ ...msg, folder: msg.folder || currentFolder }} />
         <AvisoAcuseLectura folder={msg.folder || currentFolder} uid={msg.uid} pedido={displayMsg?.acuse_lectura} />
 
