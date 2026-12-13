@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import uuid
 
 from app.safeattach.analyzers.base import Analyzer
 from app.safeattach.verdict import MALICIOUS, SUSPICIOUS, Finding
@@ -18,13 +19,31 @@ from app.safeattach.verdict import MALICIOUS, SUSPICIOUS, Finding
 IMAGE = os.getenv("SAFEATTACH_SANDBOX_IMAGE", "maquita-safeattach-sandbox")
 ENABLED = os.getenv("SAFEATTACH_DETONATE", "0") == "1"
 TIMEOUT = int(os.getenv("SAFEATTACH_DETONATE_TIMEOUT", "90"))
+# 13/12/2026: quien llama puede preferir que agotar el tiempo NO cuente como sospechoso (el milter
+# lo marca «sin analizar» y conserva el veredicto de los demás motores).
+TIMEOUT_SOSPECHOSO = os.getenv("SAFEATTACH_DETONATE_TIMEOUT_SOSPECHOSO", "1") == "1"
+# 13/12/2026: extensiones que /detonate.py (dentro de la imagen) analiza de verdad. Con cualquier
+# otra el contenedor arrancaba (unos 2 s) y respondía «clean» sin mirar el archivo.
+# SI SE AMPLÍA /detonate.py A OTROS TIPOS, AMPLIAR TAMBIÉN ESTA LISTA.
+EXT_DETONABLES = (
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".ppt",
+    ".pptx",
+    ".rtf",
+    ".docm",
+    ".xlsm",
+    ".pptm",
+)
 
 
 class DockerSandbox(Analyzer):
     name = "detonation"
 
     def applies(self, filename, mime):
-        return ENABLED
+        return ENABLED and os.path.splitext(filename or "")[1].lower() in EXT_DETONABLES
 
     def analyze(self, path, content, report):
         if not ENABLED:
@@ -34,6 +53,7 @@ class DockerSandbox(Analyzer):
             report.engines["detonation"] = "docker no disponible"
             return
         work = tempfile.mkdtemp(prefix="detonate_")
+        nombre = "detonate_" + uuid.uuid4().hex[:16]
         try:
             base = os.path.basename(report.filename) or "sample"
             sample = os.path.join(work, base)
@@ -43,6 +63,8 @@ class DockerSandbox(Analyzer):
                 "docker",
                 "run",
                 "--rm",
+                "--name",
+                nombre,
                 "--network",
                 "none",
                 "--read-only",
@@ -83,11 +105,20 @@ class DockerSandbox(Analyzer):
                 )
         except subprocess.TimeoutExpired:
             report.engines["detonation"] = "timeout"
-            report.findings.append(
-                Finding(
-                    "detonation", SUSPICIOUS, "el análisis dinámico excedió el tiempo"
+            try:  # el contenedor no debe seguir gastando CPU cuando ya nadie espera su respuesta
+                subprocess.run(
+                    ["docker", "kill", nombre], capture_output=True, timeout=10
                 )
-            )
+            except Exception:
+                pass
+            if TIMEOUT_SOSPECHOSO:
+                report.findings.append(
+                    Finding(
+                        "detonation",
+                        SUSPICIOUS,
+                        "el análisis dinámico excedió el tiempo",
+                    )
+                )
         except FileNotFoundError:
             report.engines["detonation"] = "docker no disponible"
         finally:
