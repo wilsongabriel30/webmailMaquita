@@ -14,6 +14,7 @@ import tempfile
 import uuid
 
 from app.safeattach.analyzers.base import Analyzer
+from app.safeattach.detonation import detonacion_remota
 from app.safeattach.verdict import MALICIOUS, SUSPICIOUS, Finding
 
 IMAGE = os.getenv("SAFEATTACH_SANDBOX_IMAGE", "maquita-safeattach-sandbox")
@@ -48,6 +49,16 @@ class DockerSandbox(Analyzer):
     def analyze(self, path, content, report):
         if not ENABLED:
             report.engines["detonation"] = "deshabilitado"
+            return
+        # 13/12/2026: primero las máquinas de detonación siempre encendidas; si ninguna
+        # responde, el contenedor local de siempre.
+        remoto = detonacion_remota.detonar(report.filename, content, TIMEOUT)
+        if remoto is not None:
+            report.engines["detonation_lugar"] = "remoto"
+            if remoto[0] == "timeout":
+                self._agotado(report)
+            else:
+                self._anotar(report, remoto[1])
             return
         if not shutil.which("docker"):
             report.engines["detonation"] = "docker no disponible"
@@ -88,38 +99,42 @@ class DockerSandbox(Analyzer):
                 "/sample/" + base,
             ]
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT)
-            out = (r.stdout or "").strip()
-            report.engines["detonation"] = out[:1000] or "sin observaciones"
-            low = out.lower()
-            if "malicious" in low or "malware" in low:
-                report.findings.append(
-                    Finding(
-                        "detonation", MALICIOUS, "comportamiento malicioso en sandbox"
-                    )
-                )
-            elif "suspicious" in low:
-                report.findings.append(
-                    Finding(
-                        "detonation", SUSPICIOUS, "comportamiento sospechoso en sandbox"
-                    )
-                )
+            self._anotar(report, (r.stdout or "").strip())
         except subprocess.TimeoutExpired:
-            report.engines["detonation"] = "timeout"
             try:  # el contenedor no debe seguir gastando CPU cuando ya nadie espera su respuesta
                 subprocess.run(
                     ["docker", "kill", nombre], capture_output=True, timeout=10
                 )
             except Exception:
                 pass
-            if TIMEOUT_SOSPECHOSO:
-                report.findings.append(
-                    Finding(
-                        "detonation",
-                        SUSPICIOUS,
-                        "el análisis dinámico excedió el tiempo",
-                    )
-                )
+            self._agotado(report)
         except FileNotFoundError:
             report.engines["detonation"] = "docker no disponible"
         finally:
             shutil.rmtree(work, ignore_errors=True)
+
+    @staticmethod
+    def _anotar(report, out):
+        """Lleva al informe lo que escribió el contenedor (local o remoto)."""
+        report.engines["detonation"] = out[:1000] or "sin observaciones"
+        low = out.lower()
+        if "malicious" in low or "malware" in low:
+            report.findings.append(
+                Finding("detonation", MALICIOUS, "comportamiento malicioso en sandbox")
+            )
+        elif "suspicious" in low:
+            report.findings.append(
+                Finding(
+                    "detonation", SUSPICIOUS, "comportamiento sospechoso en sandbox"
+                )
+            )
+
+    @staticmethod
+    def _agotado(report):
+        report.engines["detonation"] = "timeout"
+        if TIMEOUT_SOSPECHOSO:
+            report.findings.append(
+                Finding(
+                    "detonation", SUSPICIOUS, "el análisis dinámico excedió el tiempo"
+                )
+            )
