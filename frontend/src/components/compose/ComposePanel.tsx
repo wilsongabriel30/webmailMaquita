@@ -70,6 +70,7 @@ import { textoErrorEnvio } from '../../lib/mensajeErrorEnvio';
 import { anotarEnvioReciente, retirarEnvioReciente } from '../../lib/enviosRecientes';   // envío sin aviso de «enviando» (13/11/2026)
 import { reabrirRedaccion } from './reabrirRedaccion';
 import { paraCampoFechaHora } from '../../lib/fechaCampoLocal';
+import { segundosParaArrepentirse, SEGUNDOS_RETENIDO_EN_COLA } from '../../lib/esperaArrepentirse';   // interno: sin espera (13/12/2026)
 import { envioPrevioSi, huellaDeEnvio, idDeIntento, paraCola } from '../../lib/intentoEnvio';   // un identificador por intento (13/11/2026)
 
 // Module-level pending send map (persists after compose unmounts)
@@ -671,12 +672,13 @@ export function ComposePanel({ win }: Props) {
     closeCompose(winId);
     // Desde este instante el correo se ve en «Enviados»; el envío real sigue por detrás (13/11/2026).
     const idReciente = anotarEnvioReciente(subject, recipients);
-    const SEGUNDOS_PARA_ARREPENTIRSE = 3;   // antes 5 (15/11/2026: el correo interno debe llegar al instante)
+    // 13/12/2026: entre personas de la casa, sin espera (queda «Recuperar correo»); con alguien de fuera, 3 s.
+    const SEGUNDOS_PARA_ARREPENTIRSE = segundosParaArrepentirse(sendPayload.to, sendPayload.cc, sendPayload.bcc);
 
     // El correo se guarda en la cola de salida ANTES de empezar la cuenta atrás, retenido hasta
     // que esta venza. Así deja de vivir solo en memoria: si la pestaña se cierra durante esos
     // segundos, el correo sigue ahí y sale al volver a abrir, en lugar de perderse sin aviso.
-    const guardadoEnColaReal = addToOutbox(paraCola(sendPayload), { retenidoHasta: Date.now() + SEGUNDOS_PARA_ARREPENTIRSE * 1000, id: idEnvio })
+    const guardadoEnColaReal = addToOutbox(paraCola(sendPayload), { retenidoHasta: Date.now() + Math.max(SEGUNDOS_PARA_ARREPENTIRSE, SEGUNDOS_RETENIDO_EN_COLA) * 1000, id: idEnvio })
       .catch(() => null); // Si no se pudo guardar, el envío sigue su curso como antes.
     // El envío NUNCA espera a la base local más de 3 s (13/11/2026): con la base del navegador
     // bloqueada, esta promesa no terminaba, el correo no salía y se quedaba en Borradores sin
@@ -706,7 +708,7 @@ export function ComposePanel({ win }: Props) {
     };
 
     // Sin cuenta atrás ni «Enviando…» (pedido del personal, 13/11/2026): un aviso corto con «Deshacer».
-    const toastId = showToast(navigator.onLine ? 'Correo enviado' : 'Sin internet: el correo saldrá solo al volver la conexión', { label: 'Deshacer', onClick: () => {
+    const toastId = showToast(navigator.onLine ? 'Correo enviado' : 'Sin internet: el correo saldrá solo al volver la conexión', SEGUNDOS_PARA_ARREPENTIRSE === 0 ? undefined : { label: 'Deshacer', onClick: () => {
       window.dispatchEvent(new CustomEvent('envio-en-curso', { detail: false }));
       retirarEnvioReciente(idReciente);
       const p = pendingSendMap.get(winId); if (p) { clearTimeout(p.timerId); pendingSendMap.delete(winId); }
