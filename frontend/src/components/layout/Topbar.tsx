@@ -173,7 +173,7 @@ export function Topbar() {
         <SearchAdvanced
           value={searchQuery}
           onChange={aplicarBusqueda}
-          onSearch={aplicarBusqueda}
+          onSearch={(q) => aplicarBusqueda(q, true)}
           onBuscarEnContenido={setBuscarEnContenido}
           enTodo={hayTodoElCorreo && buscarEnTodo}
           onEnTodo={hayTodoElCorreo ? cambiarAmbito : undefined}

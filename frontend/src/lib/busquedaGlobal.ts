@@ -40,8 +40,16 @@ const CLAVE_PREFERENCIA = 'maquita_buscar_en_todo';
 const SOLO_CARPETA = 'carpeta';
 
 let carpetaPrevia = 'INBOX';
-/** Pausa tras la última tecla antes de buscar en todo el correo (algo menor que la de la lista, 800 ms). */
-const PAUSA_AL_ESCRIBIR_MS = 600;
+/**
+ * Pausas tras la última tecla antes de buscar (12/12/2026: antes 600 ms en todo el correo y 800 ms en
+ * la lista; Enter busca en el acto). Medido: la persona esperaba 0,6 s de pausa MÁS 0,5-1 s del servidor.
+ * La de «todo el correo» debe ser MENOR que la de la lista: si no, la lista busca primero en la carpeta
+ * abierta y enseguida se pasa a todo el correo (una búsqueda de más). Siguen evitando una búsqueda
+ * por letra (13/11/2026).
+ */
+const PAUSA_TODO_MS = 400;
+/** Pausa de la lista (búsqueda dentro de la carpeta abierta); la usa MessageList. */
+export const PAUSA_AL_ESCRIBIR_MS = 500;
 let relojTodo: ReturnType<typeof setTimeout> | undefined;
 
 /** Menos de 3 letras y sin operador («de:», «es:»…): todavía no se busca. */
@@ -81,8 +89,11 @@ export function guardarPreferenciaTodo(v: boolean) {
   try { localStorage.setItem(CLAVE_PREFERENCIA, v ? '1' : SOLO_CARPETA); } catch { /* sin almacenamiento */ }
 }
 
-/** Aplica el texto de búsqueda respetando el ámbito elegido (todas las carpetas o la actual). */
-export function aplicarBusqueda(q: string) {
+/**
+ * Aplica el texto de búsqueda respetando el ámbito elegido (todas las carpetas o la actual).
+ * Con `inmediata` (Enter, elegir una sugerencia, cambiar de ámbito) no se espera la pausa de escritura.
+ */
+export function aplicarBusqueda(q: string, inmediata = false) {
   const st = useMailStore.getState();
   const texto = q.trim();
   // Una búsqueda nueva mira todos los correos, no solo los «no leídos» o «con bandera» que
@@ -98,14 +109,16 @@ export function aplicarBusqueda(q: string) {
     // que la persona deje de escribir, igual que en la búsqueda dentro de una carpeta.
     st.setSearchQuery(q);
     if (esCorta(texto)) return;
-    relojTodo = setTimeout(() => {
+    const pasarATodo = () => {
       const ahora = useMailStore.getState();
       if (ahora.searchQuery !== q || !ahora.buscarEnTodo || ahora.currentFolder === CARPETA_TODO || !hayTodoElCorreo()) return;
       carpetaPrevia = ahora.currentFolder;
       // Carpeta y búsqueda en un solo cambio: si no, la lista cargaba primero el buzón entero
       // y luego la búsqueda, y ambas respuestas se mezclaban.
       ahora.setCarpetaYBusqueda(CARPETA_TODO, q);
-    }, PAUSA_AL_ESCRIBIR_MS);
+    };
+    if (inmediata) pasarATodo();
+    else relojTodo = setTimeout(pasarATodo, PAUSA_TODO_MS);
     return;
   }
   if (!texto && st.currentFolder === CARPETA_TODO) {
@@ -113,6 +126,8 @@ export function aplicarBusqueda(q: string) {
     return;
   }
   st.setSearchQuery(q);
+  // Dentro de una carpeta (o ya en «todo el correo»), la lista espera la pausa por su cuenta; con Enter no.
+  if (inmediata && texto && !esCorta(texto)) st.setDebouncedSearchQuery(q);
 }
 
 /** Carpeta en la que no había resultados y desde la que se amplió la búsqueda, o null. */
@@ -152,7 +167,7 @@ export function cambiarAmbito(enTodo: boolean) {
   const q = st.searchQuery;
   if (!q.trim()) return;
   if (enTodo) {
-    aplicarBusqueda(q);
+    aplicarBusqueda(q, true);
   } else if (st.currentFolder === CARPETA_TODO) {
     st.setCarpetaYBusqueda(carpetaPrevia || 'INBOX', q);
   }

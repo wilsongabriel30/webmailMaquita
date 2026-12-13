@@ -277,9 +277,12 @@ async def read_message(
             from fastapi import HTTPException
 
             raise HTTPException(status_code=404, detail="Message not found")
-        # FQA-003/004: Invalidate folder/stats cache — fetch_full_message sets \Seen flag
-        await redis.delete(f"folders:{username}")
-        await redis.delete(f"stats:{username}")
+        # FQA-003/004: Invalidate folder/stats cache — fetch_full_message sets \Seen flag.
+        # Solo si de verdad se marca leído (12/12/2026): con marcar_leido=false (descarga sin
+        # conexión, precarga al posar el cursor) nada cambia y no hay por qué recalcular contadores.
+        if marcar_leido:
+            await redis.delete(f"folders:{username}")
+            await redis.delete(f"stats:{username}")
         # Safe Links: reescribir enlaces para protección al hacer clic
         try:
             from app.safelinks import rewriter as sl_rewriter
