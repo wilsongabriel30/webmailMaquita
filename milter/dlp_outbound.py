@@ -75,8 +75,9 @@ async def run(st: dict, sender: str, pool, text: str, manips: list,
     findings = list(scan.get("findings", []))
 
     if cfg.get("scan_attachments", True):
-        atts = _attachments_from_mime(st["headers"], bytes(st["body"]))
-        if atts and not st.get("trunc"):
+        # 13/12/2026: con cuerpo grande esta revisión ya no se hacía; se evita además leer el mensaje.
+        atts = [] if st.get("trunc") else _attachments_from_mime(st["headers"], bytes(st["body"]))
+        if atts:
             att_text, unins = dlp_att.extract_all(atts)
             if att_text:
                 s2 = await dlp_service.scan(pool, "", att_text, "")

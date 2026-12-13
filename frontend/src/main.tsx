@@ -100,6 +100,11 @@ if ("serviceWorker" in navigator) {
                   // Con un correo abierto (aunque esté minimizado o el cursor esté en un botón)
                   // no se recarga: se espera a que se envíe o se cierre (13/10/2026).
                   if (useMailStore.getState().composeWindows.length > 0) return true;
+                  // 12/12/2026: en la pantalla de ingreso, con algo escrito, tampoco. Al pulsar «Iniciar sesión»
+                  // el foco pasa al botón, la página se recargaba a mitad del ingreso (499) y borraba usuario y
+                  // clave: había que escribirlos dos veces. La versión nueva se toma al entrar.
+                  if (/\/login\/?$/.test(window.location.pathname)
+                      && Array.from(document.querySelectorAll("input")).some((i) => !!(i as HTMLInputElement).value)) return true;
                   const el = document.activeElement as HTMLElement | null;
                   if (!el) return false;
                   const tag = (el.tagName || "").toLowerCase();

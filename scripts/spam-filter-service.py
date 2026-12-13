@@ -56,6 +56,12 @@ except Exception:  # sin el módulo, el filtro sigue igual que antes
     def rescatar_por_rspamd(_m, _s, _r):
         return False, None
 SCORE_THRESHOLD = 3  # (se sobreescribe con FILTRO_CFG['umbral'] mas abajo)
+# 13/12/2026: antivirus por partes, para no repetir lo ya analizado (módulo aparte)
+try:
+    import antivirus_partes as _av_partes
+except Exception:  # sin el módulo, análisis del correo entero como siempre
+    _av_partes = None
+
 # 11/11/2026: aviso inmediato de correo nuevo al webmail (módulo aparte)
 try:
     from aviso_entrega_filtro import avisar as avisar_entrega
@@ -689,11 +695,25 @@ def _clamav_verdict(msg):
     confunde con un escaneo limpio: se registra como error (no como aviso),
     suma puntuacion y queda anotado en las razones del correo.
     """
+    # 13/12/2026: primero por partes (misma cobertura, sin repetir adjuntos ya analizados);
+    # si no aplica o algo falla, análisis del correo entero como siempre.
+    if _av_partes is not None:
+        try:
+            _r = _av_partes.veredicto(msg, _clamav_bytes)
+            if _r is not None:
+                return _r
+        except Exception as e:
+            logging.warning("Antivirus por partes no aplicado (%s): se analiza el correo entero",
+                            type(e).__name__)
     try:
         raw = msg.as_bytes()
     except Exception as e:
         return "no_escaneado", "serializacion:" + type(e).__name__
+    return _clamav_bytes(raw)
 
+
+def _clamav_bytes(raw):
+    """Pasa `raw` por clamd. Devuelve (estado, detalle) como _clamav_verdict."""
     motivo = None
     # Un solo reintento, y solo para fallos rapidos (error o caida del socket).
     # Si fue agotamiento de tiempo no se reintenta: gastaria otro turno completo

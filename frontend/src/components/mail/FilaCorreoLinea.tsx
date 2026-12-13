@@ -101,6 +101,7 @@ export const FilaCorreoLinea = memo(function FilaCorreoLinea(p: FilaCorreoLineaP
       onClick={p.onClick}
       onDoubleClick={p.onDoubleClick}
       data-idx={p.idx}
+      data-uid={p.msg.uid}
       onContextMenu={p.onContextMenu}
       className={`group relative flex items-center gap-2 pl-1.5 pr-2 h-[32px] cursor-pointer border-b border-[#f3f2f1] ${
         p.marcado ? 'bg-[#deecf9]' : p.activo ? 'bg-[#eff6fc]' : 'hover:bg-[#f3f2f1]'

@@ -48,6 +48,10 @@ import { AVISO_ELIMINAR_CORREO } from '../../lib/deepLinkCorreo';
 import { confirmarBorradoDefinitivo } from '../../lib/confirmarBorrado';
 import { avisar } from '../../lib/avisosNavegador';   // T-53
 import { getCachedMessage } from '../../lib/offlineStore';   // W-7: leer sin conexión lo ya descargado
+import { obtenerParaAbrir } from '../../lib/aperturaDesdeCopia';
+import { instalarPrecarga } from '../../lib/precargaCorreo';
+import { pedido, sigueVigente } from '../../lib/aperturaConFlechas';
+import { PAUSA_AL_ESCRIBIR_MS } from '../../lib/busquedaGlobal';
 import { permisoNotificacion, pedirPermisoNotificacion } from '../../lib/notificacionSegura';   // AM-10
 import { FilaCorreoLinea } from './FilaCorreoLinea';
 import { AvatarFoto } from '../common/AvatarFoto';
@@ -480,6 +484,8 @@ export function MessageList() {
     useMailStore.getState().setSelectedMessage(null);
     useMailStore.getState().clearThread();
     lastClickIdx.current = -1; // el ancla del Shift+clic no vale en otra carpeta (05/11/2026)
+    // Una apertura que venía en camino ya no vale: pintaría un correo de la carpeta anterior (12/12/2026).
+    uidAbriendoRef.current = -1;
   }, [currentFolder]);
 
   // Pausa tras dejar de escribir y minimo de 3 letras (salvo que haya un operador con «:»):
@@ -495,7 +501,7 @@ export function MessageList() {
     if (corta) { useMailStore.getState().setDebouncedSearchQuery(''); return; }
     const timer = setTimeout(() => {
       useMailStore.getState().setDebouncedSearchQuery(searchQuery);
-    }, 800);
+    }, PAUSA_AL_ESCRIBIR_MS);   // 12/12/2026: antes 800 ms
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
@@ -725,6 +731,16 @@ export function MessageList() {
     setLoadingMessage(true);
     clearThread();
     uidAbriendoRef.current = uid;
+    pedido(uid);   // mismo testigo que la apertura por teclado (lib/aperturaConFlechas.ts)
+    const carpetaVista = currentFolder;
+    let copiaMostrada = false;
+    // ¿Sigue siendo este el correo que la persona quiere ver? (revisión del 12/12/2026). No lo es si
+    // abrió otro (clic o flechas), cambió de carpeta o, con la copia ya a la vista, lo cerró o borró.
+    const vigente = () => {
+      const st = useMailStore.getState();
+      if (uidAbriendoRef.current !== uid || !sigueVigente(uid) || st.currentFolder !== carpetaVista) return false;
+      return !copiaMostrada || st.selectedMessage?.uid === uid;
+    };
     try {
       // W-7: sin red se abre la copia descargada (últimos días en IndexedDB); si la petición falla
       // por conexión, también se intenta la copia antes de avisar que no se pudo abrir.
@@ -735,13 +751,13 @@ export function MessageList() {
         if (!local) throw new Error('Sin conexión y este correo no está descargado');
         msg = local;
       } else {
-        try {
-          msg = await api.get<MessageFull>(`/mail/message/${encodeURIComponent(carpeta)}/${uid}`);
-        } catch (errRed) {
-          const local = /404|not found|no encontrado|401|sesi/i.test(String((errRed as Error)?.message || errRed)) ? null : await desdeCache();
-          if (!local) throw errRed;
-          msg = local;
-        }
+        // Como el correo rápido de Teams (12/12/2026): la copia del equipo se muestra al instante y el
+        // servidor la reemplaza al llegar (lib/aperturaDesdeCopia.ts).
+        msg = await obtenerParaAbrir(carpeta, uid, (copia) => {
+          if (!vigente() || useMailStore.getState().readingPane === 'popout') return;
+          setSelectedMessage(copia);
+          copiaMostrada = true;
+        });
       }
       // Modo «Solo elementos emergentes»: el correo se abre en su ventana propia (/mensaje), con todos
       // los botones (Responder, Reenviar…). Antes era una copia estática sin acciones (09/11/2026).
@@ -750,15 +766,18 @@ export function MessageList() {
         setLoadingMessage(false);
         return;
       }
-      // Abrir "bien a la primera" (03/12): si es conversacion, traer el hilo ANTES de pintar
-      // (con el "Cargando mensaje..." ya a la vista) y pintar UNA sola vez; tope 2,5 s para
-      // no dejar a nadie esperando.
+      // Abrir al instante (12/12/2026): el hilo tardaba 1,4-2,1 s y se esperaba hasta 2,5 s con
+      // «Cargando mensaje...» a la vista. Ahora se le dan solo 250 ms; si no llega, se pinta el
+      // correo y la conversación se completa sola al llegar (antes 03/12: tope 2,5 s).
       if (useMailStore.getState().viewMode === 'conversations' && msg.thread_id) {
         const hilo = fetchThreadMessages(msg.thread_id, msg.uid);
-        await Promise.race([hilo, new Promise(r => setTimeout(r, 2500))]);
+        await Promise.race([hilo, new Promise(r => setTimeout(r, 250))]);
       }
-      if (uidAbriendoRef.current !== uid) return;   // se abrio otro correo durante la espera
-      setSelectedMessage(msg);
+      if (!vigente()) return;   // se abrió otro correo, se cambió de carpeta o se cerró este durante la espera
+      // Con la copia ya a la vista solo se sustituye el contenido: setSelectedMessage minimiza las
+      // redacciones abiertas, y la persona pudo pulsar «Responder» sobre la copia.
+      if (copiaMostrada) useMailStore.setState({ selectedMessage: msg, loadingMessage: false });
+      else setSelectedMessage(msg);
       const wasUnseen = useMailStore.getState().messages.some(m => m.uid === uid && !m.seen);
       const updated = useMailStore.getState().messages.map(m => m.uid === uid ? { ...m, seen: true, flags: m.flags.includes('\\Seen') ? m.flags : [...m.flags, '\\Seen'] } : m);
       useMailStore.getState().setMessages(updated, totalMessages, currentPage);
@@ -769,6 +788,10 @@ export function MessageList() {
       }
     } catch (err) {
       console.error(err);
+      // Si la persona ya está en otro correo, este fallo no le toca: ni aviso ni tocar lo que ve.
+      if (uidAbriendoRef.current !== uid || !sigueVigente(uid)) return;
+      // Se mostraba la copia del equipo y el servidor dice que ya no existe: no dejarla a la vista.
+      if (copiaMostrada && vigente()) useMailStore.getState().setSelectedMessage(null);
       useMailStore.getState().setLoadingMessage(false);
       avisarMensajeNoAbierto(err);
     }
@@ -776,10 +799,18 @@ export function MessageList() {
 
   const fetchThreadMessages = async (threadId: string, currentUid: number) => {
     setLoadingThread(true);
+    // El hilo vale si su correo es el que está a la vista, o el que se está abriendo ahora mismo.
+    const hiloVigente = () => {
+      const st = useMailStore.getState();
+      return st.selectedMessage?.uid === currentUid
+        || (st.loadingMessage && uidAbriendoRef.current === currentUid && sigueVigente(currentUid));
+    };
     try {
       const res = await api.get<{ messages: MessageFull[]; count: number }>(
         `/mail/threads/${encodeURIComponent(currentFolder)}/${encodeURIComponent(threadId)}`
       );
+      // Si mientras llegaba el hilo se abrió otro correo, este hilo ya no corresponde (12/12/2026).
+      if (!hiloVigente()) { setLoadingThread(false); return; }
       if (res.messages && res.messages.length > 1) {
         setThreadMessages(res.messages);
         // Expand only the latest message (highest uid or latest date)
@@ -789,10 +820,21 @@ export function MessageList() {
         clearThread();
       }
     } catch {
-      clearThread();
+      if (hiloVigente()) clearThread();   // el fallo de un hilo viejo no borra el del correo abierto
     }
     setLoadingThread(false);
   };
+
+  // Precarga al posar el cursor sobre una fila: abrir al instante en el navegador (12/12/2026, lib/precargaCorreo.ts).
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    // Borradores se abren en la redacción y «ventana propia» pide el correo por su cuenta: ahí no se precarga.
+    return instalarPrecarga(el, (u) => {
+      const c = carpetaDeUid(u, currentFolder);
+      return c === 'Drafts' || useMailStore.getState().readingPane === 'popout' ? '' : c;
+    });
+  }, [currentFolder]);
 
   // Cambiar a «Conversaciones agrupadas» con un correo abierto carga su hilo al momento (10/11/2026).
   useHiloAlCambiarVista(viewMode, selectedMessage, fetchThreadMessages, clearThread);
@@ -1064,6 +1106,7 @@ export function MessageList() {
         onClick={(e) => handleRowClick(msg.uid, idx, e)}
         onDoubleClick={() => soloSeleccionar ? handleSelect(msg.uid) : abrirMensajeEnVentana(msg.folder || currentFolder, msg.uid)}
         data-idx={idx}
+        data-uid={msg.uid}
         onContextMenu={(e) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY, msg }); }}
         className={`group relative flex gap-2.5 pl-2 pr-3 ${density === "full" ? "py-[10px]" : density === "medium" ? "py-[7px]" : "py-[4px]"} cursor-pointer border-b border-[#f3f2f1] transition-all ${
           checked ? 'bg-[#deecf9]' : active ? 'bg-[#eff6fc]' : 'hover:bg-[#f3f2f1]'

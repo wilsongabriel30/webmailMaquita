@@ -1,0 +1,15 @@
+[Unit]
+Description=Servicio de detonacion de adjuntos para el correo
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/detonacion/servicio.py
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target
