@@ -3,7 +3,8 @@ import { create } from 'zustand';
 import type { UserInfo } from '../types';
 import { olvidarLlave } from '../lib/cifradoLocal';
 import { getOutboxCount } from '../lib/offlineStore';
-import { fijarUsuarioSesion } from '../lib/sesionActual';
+import { fijarUsuarioSesion, usuarioSesion } from '../lib/sesionActual';
+import { vaciarPrecarga } from '../lib/precargaCorreo';
 
 interface AuthState {
   user: UserInfo | null;
@@ -43,6 +44,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   loading: true,
   setUser: (user) => {
+    // Otra persona (o nadie) en la misma pestaña: fuera los correos precargados en memoria (12/12/2026).
+    if ((usuarioSesion() || '') !== (user?.username || '').trim().toLowerCase()) vaciarPrecarga();
     fijarUsuarioSesion(user?.username);   // T-73: dueño de la bandeja de salida
     set({ user, loading: false });
   },
@@ -51,6 +54,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     // No se espera a que termine: cerrar la sesion en pantalla es inmediato y la limpieza va sola.
     void limpiarCacheLocal();
     limpiarPreferenciasLocales();
+    vaciarPrecarga();   // equipo compartido: nada del correo de quien sale queda en memoria
     fijarUsuarioSesion(null);
     set({ user: null, loading: false });
   },
