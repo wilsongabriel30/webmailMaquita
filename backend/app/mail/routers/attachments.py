@@ -10,6 +10,7 @@ from app.auth.dependencies import get_current_user
 from app.core.session import get_imap_login_user, get_user_password
 from app.mail.clients.imap_client import fetch_attachment, get_imap_connection
 from app.mail.nombre_carpeta import nombre_valido
+from app.mail.services import imagen_reducida
 
 
 def _validate_folder(folder: str) -> str:
@@ -131,9 +132,13 @@ async def preview_attachment(
     part_number: str,
     filename: str,
     request: Request,
+    ancho: int = 0,
     username: str = Depends(get_current_user),
 ):
-    """Return attachment inline for preview (images, PDFs, text files)."""
+    """Return attachment inline for preview (images, PDFs, text files).
+
+    Con `ancho` (solo imágenes) se entrega una versión reducida para el visor.
+    """
     _validate_folder(folder)
     password = await get_user_password(request, username)
 
@@ -178,6 +183,14 @@ async def preview_attachment(
         }
         if peligroso:
             cabeceras["Content-Security-Policy"] = "sandbox"
+        if ancho and is_image and not peligroso:
+            import asyncio
+
+            reducida = await asyncio.to_thread(
+                imagen_reducida.reducir, data, content_type, ancho
+            )
+            if reducida:
+                data, content_type = reducida
         return Response(
             content=data,
             media_type=content_type,

@@ -174,7 +174,9 @@ class ServicioTareas:
         rows = await db.fetch(
             SELECT + """ WHERE c.asignada AND NOT c.completed AND c.estado <> 'espera'
                               AND $1 = ANY(COALESCE(a.asignados, '{}'))
-                              AND (c.my_day OR (c.due_date IS NOT NULL AND (c.due_date AT TIME ZONE 'America/Guayaquil')::date <= $2))
+                              AND (c.my_day
+                                   OR EXISTS (SELECT 1 FROM task_mi_dia d WHERE d.card_id = c.id AND d.user_email = $1 AND d.fecha = $2)
+                                   OR (c.due_date IS NOT NULL AND (c.due_date AT TIME ZONE 'America/Guayaquil')::date <= $2))
                               ORDER BY c.due_date NULLS LAST""",
             user,
             hoy,

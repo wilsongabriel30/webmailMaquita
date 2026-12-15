@@ -9,6 +9,7 @@
  */
 import { useMailStore, type DraftWindow } from '../../store/mailStore';
 import { dejarArchivosParaRedaccion } from '../../lib/archivosParaRedaccion';
+import { guardarAdjuntosHandoff } from '../../lib/adjuntosHandoff';
 import { borradorVigente } from '../../lib/estadoRedaccion';
 import type { ComposeData } from '../../types';
 
@@ -28,8 +29,16 @@ export function reabrirRedaccion(modo: DraftWindow['mode'], datos: ComposeData, 
     useMailStore.getState().openCompose(modo, datos);
     return;
   }
-  dejarArchivosParaRedaccion(archivos);
-  useMailStore.getState().openCompose(modo, {
+  const limpios: ComposeData = {
     ...datos, reenvio_de: undefined, adjuntos_almacen: undefined, correos_adjuntos: undefined, adjuntos_borrador: undefined,
+  };
+  void guardarAdjuntosHandoff(archivos, 'reabrir').then(id => {
+    if (id) {
+      useMailStore.getState().openCompose(modo, { ...limpios, adjuntos_handoff: id });
+    } else {
+      // Sin IndexedDB: cola en memoria + redacción en la página (misma pestaña).
+      dejarArchivosParaRedaccion(archivos);
+      useMailStore.getState().openCompose(modo, limpios, { forzarEnPagina: true });
+    }
   });
 }

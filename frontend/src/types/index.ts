@@ -128,4 +128,9 @@ export interface ComposeData {
   correos_adjuntos?: { folder: string; uid: number; subject: string }[];
   /** Cuerpo sugerido por el asistente de respuesta rápida. */
   prefill_body?: string;
+  /** Id del handoff de adjuntos en IndexedDB (lib/adjuntosHandoff.ts): los File cruzan por aquí
+   *  a la redacción, también si se abre en ventana aparte. */
+  adjuntos_handoff?: string;
+  /** Origen del handoff (p. ej. 'firmar-responder'): activa el aviso «dice que adjunta pero no hay». */
+  adjuntos_handoff_origen?: string;
 }

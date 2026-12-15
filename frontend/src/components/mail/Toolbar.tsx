@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { guardarCintaContraida, leerCintaContraida } from '../../lib/cintaContraida';
+import { useCintaDeTelefono } from '../../hooks/useCintaDeTelefono';
 import ReactDOM from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { togglePins } from '../../lib/pins';
@@ -23,7 +24,6 @@ import { abrirAppMovil } from '../../lib/appMovil';
 import { sanitizeHtml } from '../../lib/sanitize';
 import { destinatariosResponderATodos } from '../../lib/destinatariosRespuesta';
 import type { Folder, MessageFull } from '../../types';
-import { useResponsive } from '../../hooks/useResponsive';
 import { nombreApp, useCorreoContacto } from '../../lib/marca';
 import { lineaDeVersion } from '../../lib/versionInstalada';
 import { AccionesMoverMovil } from './AccionesMoverMovil';
@@ -260,10 +260,11 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
 
 
 // ── Mobile Toolbar: compact single-row with essential actions + overflow ──
-function MobileToolbar({ onCompose, onDelete, onReply, onReplyAll, onForward, onArchive, onFlag, onToggleRead, onPrint, msg, onMove, currentFolder, folders, hasSelection }: {
+function MobileToolbar({ onCompose, onDelete, onReply, onReplyAll, onForward, onArchive, onFlag, onToggleRead, onPrint, onIgnore, onBlockSender, onReport, msg, onMove, currentFolder, folders, hasSelection }: {
   onCompose: () => void; onDelete: () => void; onReply: () => void; onReplyAll: () => void;
   onForward: () => void; onArchive: () => void; onFlag: () => void; onToggleRead: () => void;
-  onPrint: () => void; msg: MessageFull | null;
+  onPrint: () => void; onIgnore: () => void; onBlockSender: () => void; onReport: () => void;
+  msg: MessageFull | null;
   onMove: (folder: string, toast?: string) => void; currentFolder: string;
   folders: (Folder | string)[]; hasSelection: boolean;
 }) {
@@ -325,6 +326,22 @@ function MobileToolbar({ onCompose, onDelete, onReply, onReplyAll, onForward, on
               Imprimir
             </button>
             <div className="h-px bg-[#edebe9] my-1" />
+            <button onClick={() => { onIgnore(); setMoreOpen(false); }}
+              className="w-full text-left px-4 py-2.5 text-[13px] flex items-center gap-3 hover:bg-[#f3f2f1] text-[#323130]">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#605e5c" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d={ICONS.ignore} /></svg>
+              Ignorar
+            </button>
+            <button onClick={() => { onBlockSender(); setMoreOpen(false); }}
+              className="w-full text-left px-4 py-2.5 text-[13px] flex items-center gap-3 hover:bg-[#f3f2f1] text-[#323130]">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#605e5c" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d={ICONS.block} /></svg>
+              Bloquear remitente
+            </button>
+            <button onClick={() => { onReport(); setMoreOpen(false); }}
+              className="w-full text-left px-4 py-2.5 text-[13px] flex items-center gap-3 hover:bg-[#f3f2f1] text-[#d13438]">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#d13438" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d={ICONS.report} /></svg>
+              Informar
+            </button>
+            <div className="h-px bg-[#edebe9] my-1" />
             {/* En móvil la barra de carpetas es un cajón: el evento correcto es el del cajón
                 (con «toggle-sidebar» no pasaba nada). */}
             <button onClick={() => { window.dispatchEvent(new CustomEvent('toggle-mobile-drawer')); setMoreOpen(false); }}
@@ -372,7 +389,7 @@ export function Toolbar() {
   const composeRibbonTab = useMailStore(s => s.composeRibbonTab);
   const setComposeRibbonTab = useMailStore(s => s.setComposeRibbonTab);
 
-    const { isMobile } = useResponsive();
+  const cintaDeTelefono = useCintaDeTelefono();
 
   const [activeTab, setActiveTab] = useState<'inicio' | 'vista' | 'ayuda'>('inicio');
   const [collapsed, setCollapsed] = useState(leerCintaContraida);
@@ -735,8 +752,9 @@ export function Toolbar() {
   const showComposeRibbon = hasCompose && composeRibbonTab;
 
   //  RENDER
-  // Mobile: compact toolbar
-  if (isMobile) {
+  // Barra reducida solo en teléfonos; una ventana angosta de escritorio conserva la cinta completa,
+  // con iconos y nombres (hooks/useCintaDeTelefono.ts).
+  if (cintaDeTelefono) {
     return (
       <MobileToolbar
         onCompose={() => openCompose('new')}
@@ -745,6 +763,28 @@ export function Toolbar() {
         onReplyAll={doReplyAll}
         onForward={doForward}
         onArchive={() => moveToFolder('Archive', 'Archivado')}
+        onIgnore={() => moveToFolder('Trash', 'Conversación ignorada')}
+        onBlockSender={() => {
+          const from = msg?.from || '';
+          const m = from.match(/<([^>]+)>/);
+          const email = (m ? m[1] : from).trim();
+          if (email && email.includes('@')) {
+            api.post('/mail/remitentes-bloqueados', { correo: email }).then(() => {
+              showToast(`Remitente ${email} bloqueado: sus correos irán a Correo no deseado`);
+            }).catch((e: unknown) => showToast(e instanceof Error && e.message ? e.message : 'No se pudo bloquear el remitente'));
+          }
+          moveToFolder('Junk', 'Remitente bloqueado');
+        }}
+        onReport={async () => {
+          if (!uids.length) { showToast('Seleccione un mensaje'); return; }
+          if (!(await confirmarInforme('suplantacion', uids.length))) return;
+          try {
+            showToast(await enviarInforme(currentFolder, uids, 'suplantacion'));
+            useMailStore.getState().clearSelection();
+            useMailStore.getState().setSelectedMessage(null);
+            window.dispatchEvent(new CustomEvent('refresh-messages'));
+          } catch { showToast('No se pudo informar el correo. Inténtelo de nuevo.'); }
+        }}
         onFlag={toggleFlag}
         onToggleRead={toggleRead}
         onPrint={doPrint}

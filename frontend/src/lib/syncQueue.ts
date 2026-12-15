@@ -3,7 +3,7 @@
 // «pendiente» y se reintenta al reconectar, al abrir la app y cada 60 s; solo un rechazo definitivo del servidor
 // (4xx distinto de 401/408/429) lo marca «No se pudo entregar» (con la causa), y la persona puede reintentar o borrar.
 import { enviarUnaVez, renovarIdentificador } from './envioUnico';
-import { getPendingActions, removeActions, getOutboxEmails, updateOutboxStatus, removeFromOutbox, rescatarRetenidos } from "./offlineStore";
+import { getPendingActions, removeActions, getOutboxEmails, updateOutboxStatus, removeFromOutbox, rescatarRetenidos, esEsperaBaseLocal } from "./offlineStore";
 import type { OfflineAction } from "./offlineStore";
 import { esDeLaSesion } from "./sesionActual";
 import { esIlegible, TEXTO_ILEGIBLE } from "./colaSalidaLegible";
@@ -141,8 +141,13 @@ if (typeof window !== "undefined") {
   setTimeout(() => { syncAll(); }, 5000);
   setInterval(async () => {
     if (!navigator.onLine) return;
-    const pend = (await getOutboxEmails()).some(e => esDeLaSesion(e) && (e.status === 'pending' || e.status === 'sending'));
-    const acc = (await getPendingActions()).length > 0;
-    if (pend || acc) syncAll();
+    try {
+      const pend = (await getOutboxEmails()).some(e => esDeLaSesion(e) && (e.status === 'pending' || e.status === 'sending'));
+      const acc = (await getPendingActions()).length > 0;
+      if (pend || acc) syncAll();
+    } catch (e) {
+      // Base local en espera tras varios fallos (offlineStore.openDB): se reintenta sola más tarde (30/11/2026).
+      if (!esEsperaBaseLocal(e)) throw e;
+    }
   }, 60000);
 }

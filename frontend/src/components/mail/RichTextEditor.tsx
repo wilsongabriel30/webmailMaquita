@@ -20,7 +20,7 @@ export default function RichTextEditor({ content, onChange }: Props) {
     ],
     content,
     onUpdate: ({ editor: e }) => onChange(e.getHTML()),
-    editorProps: { attributes: { class: 'outline-none min-h-[150px] px-4 py-3 text-[14px] text-[#323130]' } },
+    editorProps: { attributes: { class: 'outline-none min-h-[150px] px-4 py-3 text-[14px] text-[#323130]', spellcheck: 'true', lang: 'es' } },
   });
 
   useEffect(() => {

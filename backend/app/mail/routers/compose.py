@@ -280,10 +280,30 @@ async def send(
         _alm_token = request.cookies.get("access_token")
         if body.attachments:
             for att in body.attachments:
+                _b64 = att.content_b64 or ""
+                # Quitar un posible prefijo data-URL ("data:...;base64,")
+                if _b64[:5] == "data:" and "base64," in _b64[:128]:
+                    _b64 = _b64.split("base64,", 1)[1]
                 try:
-                    content = base64.b64decode(att.content_b64)
+                    content = base64.b64decode(_b64)
                 except Exception:
                     content = b""
+                # GARANTIA DE INTEGRIDAD (03/12/2026, incidente adjuntos a 0 bytes):
+                # nunca enviar un adjunto vacio/corrupto en silencio. Si un adjunto NO
+                # inline llega vacio o infimo, se CANCELA el envio (nada sale).
+                if not (att.is_inline or False) and len(content) < 64:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            "El adjunto \u00ab"
+                            + str(att.filename)
+                            + "\u00bb lleg\u00f3 "
+                            "incompleto o vac\u00edo ("
+                            + str(len(content))
+                            + " bytes): NO se "
+                            "envi\u00f3 el correo. Vuelva a adjuntarlo y reenv\u00ede."
+                        ),
+                    )
                 if len(content) >= SIZE_THRESHOLD and not (att.is_inline or False):
                     # Subir al Almacén y obtener el enlace de descarga
                     share_url = await upload_and_share(
@@ -417,11 +437,20 @@ async def send(
                 if _sa and _sa["enabled"]:
                     import json as _json
 
+                    from app.mail.services.adjuntos_ya_analizados import (
+                        analizar_con_memoria,
+                    )
                     from app.security.router import deep_scan_attachment
 
+                    # Lo que ya salió limpio (aquí o en el filtro de Postfix) no se analiza otra vez.
+                    _redis_adj = getattr(request.app.state, "redis", None)
                     for _a in attachments:
-                        _scan = await deep_scan_attachment(
-                            _a["content"], _a["filename"], _a["content_type"]
+                        _scan = await analizar_con_memoria(
+                            _redis_adj,
+                            _a["content"],
+                            _a["filename"],
+                            _a["content_type"],
+                            deep_scan_attachment,
                         )
                         if _scan["result"] in ("malicious", "suspicious"):
                             try:

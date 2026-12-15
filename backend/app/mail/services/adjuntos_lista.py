@@ -32,6 +32,21 @@ _RE_UID = re.compile(r"\b(\d+) FETCH \(UID (\d+)\b")
 _RE_ADJUNTO = re.compile(
     r'\("ATTACHMENT"\s+(NIL|\((?:"(?:[^"\\]|\\.)*"|[^()"])*\))\)', re.I
 )
+# ("INLINE" ("FILENAME" "estado.pdf")): hay remitentes que mandan así un adjunto real (14/12/2026).
+_RE_EN_LINEA = re.compile(r'\("INLINE"\s+(\((?:"(?:[^"\\]|\\.)*"|[^()"])*\))\)', re.I)
+_EXT_IMAGEN = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".bmp",
+    ".webp",
+    ".svg",
+    ".ico",
+    ".tif",
+    ".tiff",
+    ".heic",
+)
 _RE_FILENAME = re.compile(r'"(?:FILENAME|NAME)\*?"\s+"((?:[^"\\]|\\.)*)"', re.I)
 _RE_LITERAL = re.compile(r"\{(\d+)\}\s*$")
 _RE_2231 = re.compile(r"^([\w-]+)'[^']*'(.*)$")
@@ -68,6 +83,17 @@ def adjuntos_de_estructura(estructura: str) -> tuple[bool, list[str]]:
                 nombres.append(n)
         if len(nombres) >= MAX_NOMBRES:
             break
+    # Partes «inline» con nombre de archivo que no son imágenes: cuentan como adjunto.
+    for m in _RE_EN_LINEA.finditer(estructura):
+        if len(nombres) >= MAX_NOMBRES:
+            break
+        f = _RE_FILENAME.search(m.group(1))
+        n = _nombre(f.group(1)).strip() if f else ""
+        if not n or n.lower().endswith(_EXT_IMAGEN):
+            continue
+        hay = True
+        if n not in nombres:
+            nombres.append(n)
     return hay, nombres
 
 
@@ -97,7 +123,7 @@ def _texto_respuesta(lines) -> str:
 
 
 def _clave(username: str, folder: str, uid: int) -> str:
-    return f"adj:{username}:{folder}:{uid}"
+    return f"adj2:{username}:{folder}:{uid}"
 
 
 async def _leer_cache(

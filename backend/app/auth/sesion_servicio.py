@@ -34,7 +34,9 @@ async def sesion_servicio(request: Request, user: str, sid: str):
     try:
         clave = f"rl:sesion-servicio:{ip}"
         n = await redis.incr(clave)
-        if n == 1:
+        # 10/12/2026: si el expire se perdió (Redis lento entre incr y expire), la clave
+        # quedaba sin caducidad y el 429 era permanente. Se repone siempre que falte.
+        if n == 1 or await redis.ttl(clave) < 0:
             await redis.expire(clave, 60)
         if n > LIMITE_POR_MIN:
             raise HTTPException(429, "Demasiadas peticiones")

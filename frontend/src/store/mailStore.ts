@@ -125,7 +125,7 @@ interface MailState {
   setPage: (page: number) => void;
   // Compose
   /** `alFondo`: si ya hay un correo a la vista, la ventana nueva nace minimizada y no lo desplaza. */
-  openCompose: (mode: ComposeMode, data?: ComposeData, opciones?: { alFondo?: boolean }) => void;
+  openCompose: (mode: ComposeMode, data?: ComposeData, opciones?: { alFondo?: boolean; forzarEnPagina?: boolean }) => void;
   updateComposeData: (id: string, partial: Partial<ComposeData>) => void;
   closeCompose: (id: string) => void;
   minimizeCompose: (id: string) => void;
@@ -328,7 +328,9 @@ export const useMailStore = create<MailState>((set, get) => ({
   openCompose: (mode, data, opciones) => {
     // Opción «redactar en ventana aparte» (app Teams Maquita): si está activa y no estamos
     // ya dentro de una ventana de redacción, abrir una ventana propia y no redactar en la página.
-    if (mode && debeAbrirRedaccionEnVentana() && abrirRedaccionEnVentana(mode, data || null)) {
+    // `forzarEnPagina`: vía de respaldo cuando el adjunto no pudo viajar por IndexedDB; se
+    // redacta en la página (misma pestaña, donde sí llega la cola en memoria), nunca en ventana.
+    if (mode && !opciones?.forzarEnPagina && debeAbrirRedaccionEnVentana() && abrirRedaccionEnVentana(mode, data || null)) {
       return;
     }
     const alFondo = !!opciones?.alFondo && get().composeWindows.some(w => !w.minimized);

@@ -11,13 +11,16 @@ pgcrypto), ver `migrations/2026-09-07-contrasenas-aplicacion.sql`. Aquí solo se
 y revocan. La contraseña se muestra UNA vez; en la base queda solo el hash y su prefijo.
 """
 
+import json
 import logging
+import re
 import secrets
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app import organizacion
 from app.auth.dependencies import get_current_user
 from app.core.session import get_user_password
 
@@ -168,3 +171,171 @@ async def revocar(
         )
     logger.info("app_password_revoked | user=%s | id=%s", username, clave_id)
     return {"status": "revocada"}
+
+
+# ---------------------------------------------------------------------------
+# Contrasena de aplicacion POR EQUIPO para la app Teams Maquita (03/12/2026).
+# Usa la sesion vigente (sin contrasena actual), solo para la app (User-Agent
+# MaquitaTeams/). Crea o ROTA la del mismo equipo. Sirve para IMAP/SMTP, NO para
+# el webmail/panel. Pedido: TEAMS-MAQUITA-WINDOWS/PEDIDO-20261203-...
+# ---------------------------------------------------------------------------
+UA_TEAMS = "MaquitaTeams/"
+RE_EQUIPO = re.compile(r"^[A-Za-z0-9-]{1,40}$")
+LIMITE_DISPOSITIVO_HORA = 10
+# 15/12/2026: el servidor real va en /etc/maquita-mail/organizacion.env (TEAMS_IMAP_HOST, TEAMS_SMTP_HOST).
+IMAP_HOST = organizacion.valor("TEAMS_IMAP_HOST", "mail.example.org")
+IMAP_PUERTO = 993
+SMTP_HOST = organizacion.valor("TEAMS_SMTP_HOST", "mail.example.org")
+SMTP_PUERTO = 587
+
+
+class NuevaDispositivo(BaseModel):
+    equipo: str = Field(..., min_length=1, max_length=40)
+    app: str = Field("teams-windows", max_length=40)
+
+
+def _ip_cliente(request: Request):
+    return (
+        request.headers.get("x-real-ip")
+        or (request.headers.get("x-forwarded-for", "").split(",")[0].strip() or None)
+        or (request.client.host if request.client else None)
+    )
+
+
+@router.post("/dispositivo", status_code=201)
+async def crear_dispositivo(
+    body: NuevaDispositivo, request: Request, username: str = Depends(get_current_user)
+):
+    # Solo la app Teams: una cookie en un navegador no puede fabricar una llave IMAP.
+    if UA_TEAMS not in request.headers.get("user-agent", ""):
+        raise HTTPException(
+            status_code=403, detail="Solo disponible desde la app Teams Maquita"
+        )
+    equipo = (body.equipo or "").strip()
+    if not RE_EQUIPO.match(equipo):
+        raise HTTPException(
+            status_code=400,
+            detail="Nombre de equipo inválido (solo letras, números y guion, máx. 40)",
+        )
+    await get_user_password(request, username)  # sesion viva
+    db = request.app.state.db_pool
+
+    # Buzon activo y no bloqueado por seguridad.
+    activo = await db.fetchval(
+        "SELECT active FROM mailbox WHERE username = $1", username
+    )
+    if not activo:
+        raise HTTPException(status_code=403, detail="El buzón está desactivado")
+    try:
+        contenida = await db.fetchrow(
+            "SELECT 1 FROM outbound_anomaly_events e "
+            "WHERE e.username = $1 AND e.action = 'locked' "
+            "AND e.created_at > now() - interval '30 days' "
+            "AND e.atendido IS NULL",
+            username,
+        )
+    except Exception:
+        contenida = None
+    if contenida:
+        raise HTTPException(
+            status_code=403, detail="El buzón está bloqueado por seguridad"
+        )
+
+    # Limite por hora (si redis falla, no bloquear la operacion legitima).
+    try:
+        redis = request.app.state.redis
+        rk = "appdev:%s:%s" % (username, time.strftime("%Y%m%d%H"))
+        usos = await redis.incr(rk)
+        if usos == 1:
+            await redis.expire(rk, 3600)
+        if usos > LIMITE_DISPOSITIVO_HORA:
+            raise HTTPException(
+                status_code=429,
+                detail="Demasiadas solicitudes; intente más tarde",
+            )
+    except HTTPException:
+        raise
+    except Exception:
+        pass
+
+    # Rotacion: revocar la anterior del MISMO equipo.
+    nombre = "Teams Maquita – %s" % equipo
+    rot = await db.execute(
+        "UPDATE contrasenas_aplicacion SET revocada = NOW(), "
+        "motivo_revocacion = 'rotacion-dispositivo' "
+        "WHERE username = $1 AND nombre = $2 AND revocada IS NULL",
+        username,
+        nombre,
+    )
+    rotada = rot != "UPDATE 0"
+
+    n = await db.fetchval(
+        "SELECT COUNT(*) FROM contrasenas_aplicacion WHERE username = $1 AND revocada IS NULL",
+        username,
+    )
+    if n >= MAXIMO_POR_USUARIO:
+        raise HTTPException(
+            status_code=400,
+            detail="Máximo %d contraseñas de aplicación; revoca alguna"
+            % MAXIMO_POR_USUARIO,
+        )
+
+    clave = generar()
+    try:
+        fila = await db.fetchrow(
+            "INSERT INTO contrasenas_aplicacion (username, nombre, hash, prefijo) "
+            "VALUES ($1, $2, crypt($3, gen_salt('bf', 10)), $4) "
+            "RETURNING id, nombre, prefijo, creada",
+            username,
+            nombre,
+            limpiar(clave),
+            clave[:4],
+        )
+    except Exception as exc:
+        logger.error(
+            "app_password_device_failed | user=%s | %s", username, type(exc).__name__
+        )
+        raise HTTPException(
+            status_code=500, detail="No se pudo crear la contraseña de aplicación"
+        )
+
+    # Auditoria (NUNCA la clave).
+    try:
+        await db.execute(
+            "INSERT INTO audit_log (admin_user, action, target, details, ip_address) "
+            "VALUES ($1, $2, $3, $4::jsonb, $5::inet)",
+            username,
+            "app_password_device",
+            equipo[:255],
+            json.dumps(
+                {
+                    "equipo": equipo,
+                    "app": body.app,
+                    "accion": "rotacion" if rotada else "alta",
+                    "id": fila["id"],
+                },
+                ensure_ascii=False,
+            ),
+            _ip_cliente(request),
+        )
+    except Exception as exc:
+        logger.error(
+            "app_password_device_audit_failed | user=%s | %s",
+            username,
+            type(exc).__name__,
+        )
+
+    logger.info(
+        "app_password_device | user=%s | equipo=%s | id=%s | %s",
+        username,
+        equipo,
+        fila["id"],
+        "rotacion" if rotada else "alta",
+    )
+    return {
+        "id": fila["id"],
+        "usuario": username,
+        "clave": clave,
+        "imap": {"host": IMAP_HOST, "puerto": IMAP_PUERTO},
+        "smtp": {"host": SMTP_HOST, "puerto": SMTP_PUERTO},
+    }

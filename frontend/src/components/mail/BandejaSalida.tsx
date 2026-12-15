@@ -46,8 +46,10 @@ function useBandeja(activo: boolean) {
 /** Fila «Bandeja de salida» del panel de carpetas (solo en la app). */
 export function EntradaBandejaSalida() {
   const enApp = esClienteEscritorio();
-  const { lista } = useBandeja(enApp);
-  if (!enApp) return null;
+  // Fuera de la app (web normal) la bandeja se muestra SOLO si hay correos en cola, para que
+  // un correo que no salió no quede invisible (incidente 08/12/2026). En la app va siempre.
+  const { lista } = useBandeja(true);
+  if (!enApp && lista.length === 0) return null;
   const fallidos = lista.filter((e) => e.status === 'failed').length;
   const enCola = lista.length - fallidos;
   return (

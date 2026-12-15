@@ -232,7 +232,9 @@ def _extract_parts(
                         content_type=content_type,
                         size=len(payload) if payload else 0,
                         part_number=part_num,
-                        is_inline=True,
+                        # Solo una imagen referenciada por Content-ID va dentro del cuerpo. Un PDF u
+                        # otro archivo con disposición «inline» es un adjunto y debe verse (14/12/2026).
+                        is_inline=bool(cid) and content_type.startswith("image/"),
                         cid=cid,
                     )
                 )

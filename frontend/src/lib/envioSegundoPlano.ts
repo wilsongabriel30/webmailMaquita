@@ -8,6 +8,7 @@
  * Si la pestaña se cierra, el servidor termina igual y, si falla, avisa en la campanita.
  */
 import { api } from '../api/client';
+import { ErrorApi } from '../api/errorApi';
 import { EnvioTerminado, nuevoIdDeEnvio } from './intentoEnvio';
 
 export interface EnvioEnCurso { id: string; asunto: string; para: string; inicio: number }
@@ -36,9 +37,22 @@ export async function enviarEnSegundoPlano<T = unknown>(
   // o entrará en la cola de salida, para que el servidor no lo envíe dos veces.
   const id = idEnvio || nuevoIdDeEnvio();
   const ruta = `/mail/send-segundo-plano?envio_id=${encodeURIComponent(id)}`;
-  // Si esta petición falla (sin red, servidor caído), el error sube tal cual y el redactor lo
-  // manda a la cola de salida como siempre.
-  await api.post<Estado>(ruta, payload);
+  // Un 502/503/504 breve (backend reiniciándose) no debe mandar el correo a la cola invisible:
+  // como la ruta lleva envio_id y el servidor deduplica por él, reintentar es seguro (no sale
+  // dos veces). Hasta 2 reintentos (1,5 s y 3 s); si sigue fallando, el error sube y se encola.
+  for (let intento = 0; ; intento++) {
+    try {
+      await api.post<Estado>(ruta, payload);
+      break;
+    } catch (e) {
+      const s = e instanceof ErrorApi ? e.status : 0;
+      if ((s === 502 || s === 503 || s === 504) && intento < 2) {
+        await esperar(intento === 0 ? 1500 : 3000);
+        continue;
+      }
+      throw e;
+    }
+  }
   enCurso.set(id, { id, asunto: payload.subject || '(sin asunto)', para: (payload.to || []).join(', '), inicio: Date.now() });
   avisarCambio();
   try {

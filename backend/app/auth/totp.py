@@ -27,6 +27,10 @@ BACKUP_CODES_COUNT = 8
 # (branding_settings["app_name"]); esto solo actua si no esta configurada.
 ISSUER_POR_DEFECTO = "Correo"
 
+# Ventana de validacion del codigo TOTP: 2 = +-60 s (antes 1 = +-30 s).
+# Tolera el reloj corrido de telefonos de campo sin debilitar el 2FA (26/11/2026).
+VENTANA_TOTP = 2
+
 
 async def ensure_tables(db):
     # Tabla creada por migrations/init_tables.sql (Fase 3)
@@ -153,7 +157,7 @@ async def verify_totp(
         raise HTTPException(status_code=400, detail="2FA ya esta verificado")
 
     totp = pyotp.TOTP(_secreto_totp(row["secret"], username_hint(row)))
-    if not totp.verify(body.code, valid_window=1):
+    if not totp.verify(body.code, valid_window=VENTANA_TOTP):
         raise HTTPException(
             status_code=400, detail="Código inválido. Intenta de nuevo."
         )
@@ -189,9 +193,9 @@ async def disable_totp(
     totp = pyotp.TOTP(_secreto_totp(row["secret"], username_hint(row)))
     code = body.code.strip().upper()
     # [H-03] TOTP vigente o un código de respaldo (un solo uso, consumo atómico)
-    if not totp.verify(code, valid_window=1) and not await codigos_respaldo.consumir(
-        db, user, code
-    ):
+    if not totp.verify(
+        code, valid_window=VENTANA_TOTP
+    ) and not await codigos_respaldo.consumir(db, user, code):
         raise HTTPException(status_code=400, detail="Código inválido")
 
     await db.execute("DELETE FROM user_totp WHERE username = $1", user)
@@ -238,7 +242,7 @@ async def validate_totp_code(db, username: str, code: str) -> bool:
 
     totp = pyotp.TOTP(_secreto_totp(row["secret"], username_hint(row)))
     clean_code = code.strip().upper()
-    if totp.verify(clean_code, valid_window=1):
+    if totp.verify(clean_code, valid_window=VENTANA_TOTP):
         return True
     # [H-03] código de respaldo: hash con sal, un solo uso, consumo atómico
     return await codigos_respaldo.consumir(db, username, clean_code)
@@ -271,7 +275,7 @@ async def regenerar_codigos_respaldo(
     if not row or not row["enabled"]:
         raise HTTPException(status_code=400, detail="2FA no esta activado")
     totp = pyotp.TOTP(_secreto_totp(row["secret"], username_hint(row)))
-    if not totp.verify(body.code.strip(), valid_window=1):
+    if not totp.verify(body.code.strip(), valid_window=VENTANA_TOTP):
         raise HTTPException(status_code=400, detail="Código inválido")
     codigos = generate_backup_codes()
     await codigos_respaldo.guardar(db, user, codigos)

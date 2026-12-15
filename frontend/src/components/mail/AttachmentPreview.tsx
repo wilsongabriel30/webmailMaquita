@@ -40,7 +40,7 @@ function getPreviewType(ct: string, filename: string = ''): 'image' | 'pdf' | 't
   // adjuntos PDF como application/octet-stream en vez de application/pdf.
   if (ct === 'application/pdf' || ext === 'pdf') return 'pdf';
   if (ct.startsWith('text/') || TEXT_EXTS.has(ext)) return 'text';
-  const officeExts = new Set(['docx','doc','odt','rtf','xlsx','xls','ods','csv','pptx','ppt','odp']);
+  const officeExts = new Set(['docx','doc','odt','rtf','xlsx','xls','ods','csv','pptx','ppt','odp','xlsm','docm','pptm']);
   if (officeExts.has(ext)) return 'office';
   const officeMimes = new Set([
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -56,6 +56,12 @@ function formatSize(bytes: number): string {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
   return (bytes / 1048576).toFixed(1) + ' MB';
+}
+
+// Imágenes pesadas: el visor pide una versión ajustada a la pantalla; el original solo al descargar (14/12/2026).
+function urlImagenVisor(folder: string, uid: number, partNumber: string, filename: string): string {
+  const ancho = Math.min(2400, Math.max(800, Math.round(window.innerWidth * (window.devicePixelRatio || 1))));
+  return '/api/mail/preview/' + encodeURIComponent(folder) + '/' + uid + '/' + partNumber + '/' + encodeURIComponent(filename) + '?ancho=' + ancho;
 }
 
 function buildUrl(folder: string, uid: number, partNumber: string, filename: string): string {
@@ -80,6 +86,10 @@ export function AttachmentPreview({
   const cambiarTamano = () => { const s = siguienteTamano(tamano); setTamano(s); guardarTamano(s); };
   const altoVisor = tamano === 'ventana' ? 'h-[70vh]' : 'h-[calc(100vh-150px)]';
   const url = attachment ? buildUrl(folder, uid, attachment.part_number, attachment.filename) : '';
+  // Si la versión reducida falla, se vuelve al original.
+  const [sinReducir, setSinReducir] = useState(false);
+  const urlImagen = attachment && !sinReducir && attachment.size > 200 * 1024
+    ? urlImagenVisor(folder, uid, attachment.part_number, attachment.filename) : url;
   const hasNav = allAttachments && allAttachments.length > 1 && onNavigate != null;
   const total = allAttachments?.length || 1;
   const idx = currentIndex ?? 0;
@@ -300,11 +310,11 @@ export function AttachmentPreview({
             <>
               {loading && <div className="animate-spin rounded-full h-8 w-8 border-2 border-[#0078d4] border-t-transparent" />}
               <img
-                src={url}
+                src={urlImagen}
                 alt={attachment.filename}
                 className={'max-w-full max-h-[70vh] object-contain' + (loading ? ' hidden' : '')}
                 onLoad={() => setLoading(false)}
-                onError={() => { setError(true); setLoading(false); }}
+                onError={() => { if (urlImagen !== url) { setSinReducir(true); return; } setError(true); setLoading(false); }}
               />
             </>
           )}

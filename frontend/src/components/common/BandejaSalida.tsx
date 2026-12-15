@@ -22,7 +22,8 @@ export function BandejaSalida({ onCerrar }: { onCerrar: () => void }) {
     window.addEventListener('conexion-cambio', on);
     window.addEventListener('outbox-cambio', h); window.addEventListener('offline-sync-complete', h); window.addEventListener('offline-descarga', d);
     window.addEventListener('online', on); window.addEventListener('offline', off);
-    const iv = window.setInterval(cargar, 5000);
+    // Solo con la página a la vista (30/11/2026): oculta seguía consultando la base local cada 5 s.
+    const iv = window.setInterval(() => { if (document.visibilityState === 'visible') cargar(); }, 5000);
     return () => { window.removeEventListener('outbox-cambio', h); window.removeEventListener('offline-sync-complete', h); window.removeEventListener('offline-descarga', d); window.removeEventListener('online', on); window.removeEventListener('offline', off); window.removeEventListener('conexion-cambio', on); window.clearInterval(iv); };
   }, []);
   const fecha = (t: number) => new Date(t).toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });

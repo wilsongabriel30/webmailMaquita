@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from app.auth.dependencies import get_current_user
 from app.core.session import get_imap_login_user, get_user_password
 from app.mail.clients.imap_client import get_imap_connection
+from app.mail.services import hilo_busqueda
 from app.mail.services.imagenes_remotas import debe_bloquear
 from app.mail.services.message_service import get_message, list_messages
 from app.mail.services.thread_service import group_by_thread
@@ -60,9 +61,20 @@ async def get_thread_messages(
         # Carpetas de enviados conocidas
         _SENT_FOLDERS = {"Sent", "Elementos enviados"}
 
+        # 12/12/2026: búsqueda directa en el servidor (services/hilo_busqueda.py); antes se
+        # listaban 500 + 200 correos en cada clic (1,4-2,1 s). Hilos por asunto: camino antiguo.
+        directo = hilo_busqueda.aplica(thread_id)
+
         # 1. Buscar en la carpeta actual
-        result = await list_messages(imap, folder, 1, 500)
-        thread_msgs = [m for m in result["messages"] if m.get("thread_id") == thread_id]
+        if directo:
+            thread_msgs = (
+                await hilo_busqueda.resumenes_del_hilo(imap, folder, thread_id) or []
+            )
+        else:
+            result = await list_messages(imap, folder, 1, 500)
+            thread_msgs = [
+                m for m in result["messages"] if m.get("thread_id") == thread_id
+            ]
 
         # 2. Buscar tambien en carpetas de enviados (si no estamos ya ahi)
         seen_uids_by_folder: dict[str, set] = {folder: {m["uid"] for m in thread_msgs}}
@@ -70,15 +82,25 @@ async def get_thread_messages(
             if sent_folder == folder:
                 continue
             try:
-                sent_result = await list_messages(imap, sent_folder, 1, 200)
-                sent_thread = [
-                    m
-                    for m in sent_result["messages"]
-                    if m.get("thread_id") == thread_id
-                ]
+                if directo:
+                    sent_thread = (
+                        await hilo_busqueda.resumenes_del_hilo(
+                            imap, sent_folder, thread_id
+                        )
+                        or []
+                    )
+                else:
+                    sent_result = await list_messages(imap, sent_folder, 1, 200)
+                    sent_thread = [
+                        m
+                        for m in sent_result["messages"]
+                        if m.get("thread_id") == thread_id
+                    ]
                 for m in sent_thread:
                     m["_source_folder"] = sent_folder
                 thread_msgs.extend(sent_thread)
+            except hilo_busqueda.HiloLento:
+                raise  # la conexión quedó a mitad de una orden: no seguir usándola
             except Exception:
                 # Carpeta no existe, ignorar
                 pass
@@ -104,6 +126,9 @@ async def get_thread_messages(
             "messages": full_messages,
             "count": len(full_messages),
         }
+    except hilo_busqueda.HiloLento:
+        # Sin hilo antes que dejar a la persona esperando: el correo abierto se ve solo (12/12/2026).
+        return {"thread_id": thread_id, "messages": [], "count": 0}
     finally:
         try:
             await imap.logout()

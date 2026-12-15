@@ -8,6 +8,7 @@ import { nombreOrg } from '../../lib/marca';
 import { BarraAccionesCorreo } from './BarraAccionesCorreo';
 import { reenviarComoAdjunto } from '../../lib/correosComoAdjunto';
 import { dejarArchivosParaRedaccion } from '../../lib/archivosParaRedaccion';
+import { guardarAdjuntosHandoff } from '../../lib/adjuntosHandoff';
 import { ImagenesEnCuerpo } from './ImagenesEnCuerpo';
 import { useCabeceraPlegable } from '../../hooks/useCabeceraPlegable';
 import { sanitizeHtml } from '../../lib/sanitize';
@@ -857,31 +858,36 @@ const MessageView: React.FC = () => {
     });
   }, [msg, openCompose, currentFolder]);
 
-  const handleForward = useCallback(() => {
-    if (!msg || !openCompose) return;
+  const construirReenvio = useCallback(() => {
+    if (!msg) return null;
     const formattedDate = msg.date ? format(new Date(msg.date), "d 'de' MMMM 'de' yyyy, HH:mm", { locale: es }) : '';
     const quoteHtml = buildQuoteHtml(
       msg.from, formattedDate, msg.to, msg.cc, msg.subject,
       msg.html_body || `<pre style="white-space:pre-wrap">${msg.text_body}</pre>`,
       true,
     );
-    openCompose('forward', {
-      to: [],
+    return {
+      to: [] as string[],
       subject: msg.subject.startsWith('RV:') ? msg.subject : `RV: ${msg.subject}`,
       text_body: '',
       in_reply_to: msg.message_id || '',
       references: msg.references ? `${msg.references} ${msg.message_id}` : (msg.message_id || ''),
       html_body: quoteHtml,
       reenvio_de: { folder: msg.folder || currentFolder, uid: msg.uid, adjuntos: msg.attachments },
-    });
-  }, [msg, openCompose, currentFolder]);
+    };
+  }, [msg, currentFolder]);
+  const handleForward = useCallback(() => {
+    const data = construirReenvio();
+    if (!data || !openCompose) return;
+    openCompose('forward', data);
+  }, [construirReenvio, openCompose]);
 
   // Firmar PDF desde el visor (09/11/2026): el PDF firmado entra como adjunto de la respuesta o
   // del reenvío. Se deja en la cola (lib/archivosParaRedaccion) y ComposePanel lo recoge al montarse.
-  const responderConArchivo = useCallback((archivo: File) => {
+  const responderConArchivo = useCallback(async (archivo: File) => {
     if (!msg || !openCompose) return;
-    dejarArchivosParaRedaccion([archivo]); setPreviewOpen(false);
-    // Respuesta ya redactada (pedido 09/11/2026): saludo a quien pidió la firma, «adjunto lo solicitado» y despedida.
+    setPreviewOpen(false);
+    // Respuesta ya redactada (pedido 09/11/2026): saludo a quien pidió la firma y despedida.
     const nombre = extractName(msg.from) || '';
     const saludo = nombre ? `Estimado/a ${escapeHtml(nombre)},` : 'Estimado/a,';
     const formattedDate = msg.date ? format(new Date(msg.date), "d 'de' MMMM 'de' yyyy, HH:mm", { locale: es }) : '';
@@ -890,19 +896,38 @@ const MessageView: React.FC = () => {
       msg.html_body || `<pre style="white-space:pre-wrap">${msg.text_body}</pre>`,
       false,
     );
-    openCompose('reply', {
+    const data = {
       to: [extractEmail(msg.from)],
       subject: msg.subject.startsWith('Re:') ? msg.subject : `Re: ${msg.subject}`,
       text_body: '',
       in_reply_to: msg.message_id || '',
       references: msg.references ? `${msg.references} ${msg.message_id}` : (msg.message_id || ''),
       html_body: quoteHtml,
-      prefill_body: `<p>${saludo}</p><p>Adjunto el documento firmado que solicitó.</p><p>Saludos,</p>`,
-    });
+      prefill_body: `<p>${saludo}</p><p>Adjunto el documento firmado que me solicitaste.</p><p>Saludos,</p>`,
+      adjuntos_handoff_origen: 'firmar-responder',
+    };
+    const id = await guardarAdjuntosHandoff([archivo], 'firmar-responder');
+    if (id) {
+      openCompose('reply', { ...data, adjuntos_handoff: id });
+    } else {
+      // Sin IndexedDB: cola en memoria + redacción EN LA PÁGINA (allí sí la ve la misma pestaña).
+      // Nunca abrimos la ventana aparte sin el adjunto, y en silencio.
+      dejarArchivosParaRedaccion([archivo]);
+      openCompose('reply', data, { forzarEnPagina: true });
+    }
   }, [msg, openCompose]);
-  const reenviarConArchivo = useCallback((archivo: File) => {
-    dejarArchivosParaRedaccion([archivo]); setPreviewOpen(false); handleForward();
-  }, [handleForward]);
+  const reenviarConArchivo = useCallback(async (archivo: File) => {
+    const data = construirReenvio();
+    if (!data || !openCompose) return;
+    setPreviewOpen(false);
+    const id = await guardarAdjuntosHandoff([archivo], 'firmar-reenviar');
+    if (id) {
+      openCompose('forward', { ...data, adjuntos_handoff: id, adjuntos_handoff_origen: 'firmar-reenviar' });
+    } else {
+      dejarArchivosParaRedaccion([archivo]);
+      openCompose('forward', { ...data, adjuntos_handoff_origen: 'firmar-reenviar' }, { forzarEnPagina: true });
+    }
+  }, [construirReenvio, openCompose]);
 
   // «Reenviar como adjunto»: el correo viaja como .eml dentro de uno nuevo (lib/correosComoAdjunto.ts).
   const handleForwardAsAttachment = useCallback(() => {

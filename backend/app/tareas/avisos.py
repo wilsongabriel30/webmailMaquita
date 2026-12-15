@@ -57,6 +57,7 @@ SIEMPRE_CORREO = frozenset(
         "vencida_asignador",
         "escalada",
         "asignado_salio",
+        "alerta",  # alerta de quien asignó (alertas.py, 27/11/2026)
     }
 )
 
@@ -183,7 +184,11 @@ async def _correo(correos, titulo, texto, url):
         import aiosmtplib
 
         msg = MIMEMultipart("alternative")
-        msg["From"] = REMITENTE
+        # «Raíces Tareas <tareas@…>» con tilde: el nombre se codifica aparte; asignado entero quedaba
+        # como una sola palabra codificada y los programas de correo no veían la dirección (27/11/2026).
+        from email.utils import formataddr, parseaddr
+
+        msg["From"] = formataddr(parseaddr(REMITENTE), charset="utf-8")
         msg["To"] = ", ".join(correos)
         msg["Subject"] = f"[Tareas] {titulo}"
         msg["Date"] = formatdate(localtime=True)

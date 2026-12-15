@@ -23,6 +23,13 @@ from app.tareas.servicio import a_salida
 from app.tareas.servicio import servicio_tareas as svc
 
 router = APIRouter()
+# Alertas de quien asignó (27/11/2026): rutas /{tarea_id}/alertas en su propio módulo.
+from app.tareas.router_alertas import router as _router_alertas  # noqa: E402
+
+router.include_router(_router_alertas)
+from app.tareas.router_mi_dia import router as _router_mi_dia  # noqa: E402
+
+router.include_router(_router_mi_dia)
 
 
 def _db(r: Request):

@@ -80,7 +80,6 @@ async def _audit_signature(
         pass  # Don't let audit failure break the operation
 
 
-@router.get("")
 async def _nombre_mostrar(db, username: str) -> str:
     """Nombre a mostrar cuando no hay uno guardado: la persona del cargo / nombre legible de la
     nómina (user_profiles), NUNCA el usuario crudo (04/12/2026)."""
@@ -96,6 +95,7 @@ async def _nombre_mostrar(db, username: str) -> str:
     return username.split("@")[0].replace(".", " ").title()
 
 
+@router.get("")
 async def get_settings(request: Request, username: str = Depends(get_current_user)):
     db = request.app.state.db_pool
     row = await db.fetchrow(

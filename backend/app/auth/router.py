@@ -43,9 +43,12 @@ def _sanitize_username(username: str) -> str:
 
 
 async def _relleno_antitiming(start_time: float) -> None:
-    """Iguala a 2 s la duración de toda respuesta de acceso, acierte o falle.
+    """Iguala a 2 s la duración de toda respuesta de acceso que NO abre sesión.
 
-    Sin esto, el tiempo de respuesta delataría qué cuentas existen.
+    Sin esto, el tiempo de respuesta delataría qué cuentas existen. Desde el 12/12/2026 el
+    ingreso correcto que abre sesión responde de inmediato (decisión de Wilson): ese tiempo no
+    revela nada que la propia respuesta no diga ya. Se mantiene en los fallos y en el vale de
+    segundo factor, que debe tardar lo mismo con contraseña correcta o incorrecta (M-01).
     """
     elapsed = asyncio.get_event_loop().time() - start_time
     if elapsed < 2.0:
@@ -131,7 +134,8 @@ async def login(body: LoginRequest, request: Request, response: Response):
         username, body.password, settings.imap_host, settings.imap_port
     )
 
-    await _relleno_antitiming(start_time)
+    if not ok:
+        await _relleno_antitiming(start_time)
 
     if not ok and await is_totp_enabled(request.app.state.db_pool, username):
         # Contraseña incorrecta en una cuenta con 2FA: misma respuesta que si fuera
@@ -177,6 +181,8 @@ async def login(body: LoginRequest, request: Request, response: Response):
             # caso la respuesta es el vale de siempre, así que no revela nada nuevo (M-01).
             codigo = (body.totp_code or "").strip()
             if not (ok and codigo and await validate_totp_code(db, username, codigo)):
+                # El vale tarda lo mismo con contraseña correcta que incorrecta (M-01).
+                await _relleno_antitiming(start_time)
                 return await _emitir_vale_2fa(
                     redis, username, body.password if ok else None
                 )

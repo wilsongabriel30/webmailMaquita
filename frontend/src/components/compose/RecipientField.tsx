@@ -493,7 +493,7 @@ export function RecipientField({ label, value, onChange, onToggleExtra, showExtr
       )}
 
       {/* Chips + input area */}
-      <div ref={fichasRef} className={`flex-1 min-w-0 flex flex-wrap items-center gap-[3px] px-2 py-[6px] min-h-[40px] cursor-text ${muchos ? 'max-h-[136px] overflow-y-auto' : ''} ${sobreCampo ? 'bg-[#deecf9]' : ''}`}
+      <div ref={fichasRef} className={`flex-1 min-w-0 flex flex-wrap items-center gap-[3px] px-2 py-[6px] min-h-[40px] cursor-text ${muchos ? 'max-h-[136px] overflow-y-auto' : ''} ${sobreCampo && sobreChip === null ? 'ring-1 ring-inset ring-[#0078d4] rounded-[3px]' : ''}`}
         onClick={() => inputRef.current?.focus()}
         onDragOver={e => { permitirSoltar(e); if (esArrastreDeDestinatario(e)) setSobreCampo(true); }}
         onDragLeave={() => setSobreCampo(false)}

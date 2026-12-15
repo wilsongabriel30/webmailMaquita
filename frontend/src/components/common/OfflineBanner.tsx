@@ -27,7 +27,8 @@ export function OfflineBanner() {
     };
     actualizar();
     window.addEventListener('outbox-cambio', actualizar); window.addEventListener('offline-sync-complete', actualizar);
-    const iv = setInterval(actualizar, 5000);
+    // Solo con la página a la vista (30/11/2026): oculta seguía consultando la base local cada 5 s.
+    const iv = setInterval(() => { if (document.visibilityState === 'visible') actualizar(); }, 5000);
     return () => { clearInterval(iv); window.removeEventListener('outbox-cambio', actualizar); window.removeEventListener('offline-sync-complete', actualizar); };
   }, [isOnline]);
   useEffect(() => {

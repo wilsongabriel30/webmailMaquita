@@ -24,6 +24,9 @@ from app.federacion import recuperacion_cliente
 from app.mail.clients.imap_pool import get_pooled_imap
 from app.mail.services import (
     aviso_envio_por_error,
+    consulta_en_paralelo,
+    direcciones_destinatarios,
+    entregado_sin_identificador,
     plazo_recuperacion,
     recuperar_correo,
 )
@@ -183,7 +186,10 @@ def _doveadm_fetch_info(recipient: str, message_id: str) -> dict:
                 info["subject"] = line.split(":", 1)[1].strip()
             elif line.startswith("flags:"):
                 info["flags"] = line.split(":", 1)[1].strip()
-                info["was_read"] = "\\Seen" in info["flags"]
+                # Con copias en varias carpetas basta que una esté leída.
+                info["was_read"] = (
+                    bool(info.get("was_read")) or "\\Seen" in info["flags"]
+                )
             elif line.startswith("date.received:"):
                 info["received"] = plazo_recuperacion.mas_antigua(
                     info.get("received"),
@@ -192,6 +198,37 @@ def _doveadm_fetch_info(recipient: str, message_id: str) -> dict:
         return info
     except Exception:
         return {}
+
+
+def _estado_en_buzon(recipient: str, msg_id: str, localizador) -> tuple[str, dict]:
+    """Con qué identificador está el correo en el buzón del destinatario y sus datos.
+
+    Una sola consulta (`doveadm fetch`): si no trae carpetas, el correo no está. Entonces se
+    mira si salió de otra aplicación sin identificador propio (19/11/2026), porque en ese caso
+    en el buzón de destino lleva el que le puso el servidor.
+    """
+    info = _doveadm_fetch_info(recipient, msg_id)
+    if info.get("folders"):
+        return msg_id, info
+    alterno = localizador.en_buzon(recipient)
+    if alterno:
+        return alterno, _doveadm_fetch_info(recipient, alterno)
+    return msg_id, info
+
+
+async def _estados_locales(
+    recipients: list[str], local_domains: list[str], msg_id: str, localizador
+) -> dict[str, tuple[str, dict]]:
+    """Consulta a la vez los buzones locales de la lista: {destinatario: (identificador, datos)}."""
+    locales = []
+    for r in recipients:
+        r = r.strip().lower()
+        if _is_local_domain(r, local_domains) and r not in locales:
+            locales.append(r)
+    resultados = await consulta_en_paralelo.en_paralelo(
+        lambda r: _estado_en_buzon(r, msg_id, localizador), locales
+    )
+    return dict(zip(locales, resultados))
 
 
 def _fecha_en_enviados(username: str, message_id: str):
@@ -256,6 +293,59 @@ async def _send_external_recall_request(
         return False
 
 
+async def _expandir_destinatarios(db, recipients, local_domains):
+    """Expande alias/listas locales a sus buzones reales (recursivo, sin duplicados).
+
+    Un destinatario que no es un alias local se deja tal cual (individual o externo). Así
+    «recuperar» retira el correo de TODOS los buzones reales de una lista, no del alias
+    (que no tiene buzón). Evita bucles con un conjunto de alias ya visitados y un tope de
+    profundidad; un alias que se incluye a sí mismo en su destino queda como buzón terminal.
+    """
+    dominios = [d.lower() for d in local_domains]
+    final: list[str] = []
+    vistos_final: set[str] = set()
+    vistos_alias: set[str] = set()
+
+    async def _terminal(a: str) -> None:
+        if a not in vistos_final:
+            vistos_final.add(a)
+            final.append(a)
+
+    async def _expandir(addr: str, prof: int) -> None:
+        a = (addr or "").strip().lower()
+        if not a or "@" not in a:
+            return
+        es_local = a.split("@")[-1] in dominios
+        miembros = None
+        if es_local and prof < 10 and a not in vistos_alias:
+            try:
+                fila = await db.fetchrow(
+                    "SELECT goto FROM alias WHERE lower(address) = $1 AND active = true",
+                    a,
+                )
+            except Exception:
+                fila = None
+            if fila and fila["goto"]:
+                destinos = [
+                    m.strip().lower() for m in str(fila["goto"]).split(",") if m.strip()
+                ]
+                if destinos and destinos != [a]:
+                    miembros = destinos
+        if miembros is None:
+            await _terminal(a)
+            return
+        vistos_alias.add(a)
+        for m in miembros:
+            if m == a:
+                await _terminal(a)  # el alias se incluye a sí mismo: buzón terminal
+            else:
+                await _expandir(m, prof + 1)
+
+    for r in recipients:
+        await _expandir(r, 0)
+    return final
+
+
 @router.post("/recall")
 async def recall_message(
     request: Request,
@@ -275,6 +365,8 @@ async def recall_message(
     if not body.message_id:
         raise HTTPException(status_code=400, detail="message_id es requerido")
 
+    # Solo direcciones: la interfaz pudo enviar «Nombre <correo>» (19/11/2026).
+    body.recipients = direcciones_destinatarios.solo_direcciones(body.recipients)
     if not body.recipients:
         raise HTTPException(status_code=400, detail="recipients es requerido")
 
@@ -287,6 +379,8 @@ async def recall_message(
     db = request.app.state.db_pool
     domain_rows = await db.fetch("SELECT domain FROM domain WHERE active = true")
     local_domains = [r["domain"] for r in domain_rows if r["domain"] != "ALL"]
+    # Plazos vigentes (panel de administración; rige sin reiniciar).
+    regla = await plazo_recuperacion.regla_vigente(db)
 
     # Validar inputs
     if not _validate_message_id(body.message_id):
@@ -320,20 +414,34 @@ async def recall_message(
             status_code=403, detail="Solo puede recuperar mensajes que usted envió"
         )
 
+    # Expandir alias/listas locales a sus buzones reales: el botón «recuperar» debe retirar el
+    # correo de TODOS los destinatarios, sea una lista (p. ej. nacional@) o individuales. Sin esto
+    # se buscaba el correo en el buzón del alias (que no existe) y no se recuperaba de nadie
+    # (incidente 04/12/2026).
+    body.recipients = await _expandir_destinatarios(db, body.recipients, local_domains)
+    if not body.recipients:
+        raise HTTPException(status_code=400, detail="recipients es requerido")
+
     results = []
     fecha_envio = _fecha_en_enviados(username, msg_id)
+    localizador = entregado_sin_identificador.Localizador(username, msg_id)
+    estados = await _estados_locales(
+        body.recipients, local_domains, msg_id, localizador
+    )
 
     for recipient in body.recipients:
         recipient = recipient.strip().lower()
 
         # External domain — send recall request (like Outlook)
         if not _is_local_domain(recipient, local_domains):
-            if plazo_recuperacion.vencido(fecha_envio):
+            if plazo_recuperacion.vencido(
+                fecha_envio, minutos=regla.minutos_externos()
+            ):
                 results.append(
                     RecallResult(
                         recipient=recipient,
                         status=plazo_recuperacion.ESTADO_FUERA_DE_PLAZO,
-                        detail=plazo_recuperacion.motivo(fecha_envio),
+                        detail=plazo_recuperacion.motivo(fecha_envio, regla),
                     )
                 )
                 continue
@@ -408,7 +516,9 @@ async def recall_message(
         # (useful for self-sent test emails or CC to self)
 
         # Search for the message
-        matches = _doveadm_search(recipient, msg_id)
+        # Ya consultado, todos los buzones a la vez (ver _estados_locales).
+        id_local, info = estados[recipient]
+        matches = bool(info.get("folders"))
 
         if not matches:
             results.append(
@@ -421,17 +531,21 @@ async def recall_message(
             continue
 
         # Get message info before deleting (flags y carpetas reales donde está)
-        info = _doveadm_fetch_info(recipient, msg_id)
         was_read = info.get("was_read", False)
         carpetas_mensaje = list(info.get("folders") or [])
 
         # Plazo máximo (11/11/2026): pasado el plazo no se toca el buzón del destinatario.
-        if plazo_recuperacion.vencido(info.get("received")):
+        # Sin leer se recupera siempre; ya leído, solo dentro del plazo (19/11/2026).
+        if plazo_recuperacion.fuera_de_plazo(
+            info.get("received"), info.get("was_read"), regla=regla
+        ):
             results.append(
                 RecallResult(
                     recipient=recipient,
                     status=plazo_recuperacion.ESTADO_FUERA_DE_PLAZO,
-                    detail=plazo_recuperacion.motivo(info.get("received")),
+                    detail=plazo_recuperacion.motivo(
+                        info.get("received"), regla, info.get("was_read")
+                    ),
                     was_read=bool(was_read),
                 )
             )
@@ -440,7 +554,7 @@ async def recall_message(
         # Delete the message. Decisión de la dirección (09/11/2026): se quita del buzón
         # aunque el destinatario ya lo haya leído; la lectura solo se informa.
         if body.action in ("delete", "replace"):
-            success = _doveadm_expunge(recipient, msg_id, carpetas_mensaje or None)
+            success = _doveadm_expunge(recipient, id_local, carpetas_mensaje or None)
 
             if success:
                 # Sin esto el destinatario seguía viendo el correo en su lista hasta 5 min
@@ -543,7 +657,7 @@ async def recall_message(
             "errors": sum(1 for r in results if r.status == "error"),
             "fuera_de_plazo": len(fuera_de_plazo),
         },
-        "plazo_minutos": plazo_recuperacion.minutos_maximos(),
+        "plazo_minutos": regla.minutos_externos(),
         "movido_a_borradores": bool(movido.get("movido")),
         "message": mensaje,
     }
@@ -583,21 +697,31 @@ async def check_recallable(
     db = request.app.state.db_pool
     domain_rows = await db.fetch("SELECT domain FROM domain WHERE active = true")
     local_domains = [r["domain"] for r in domain_rows if r["domain"] != "ALL"]
+    # Plazos vigentes (panel de administración; rige sin reiniciar).
+    regla = await plazo_recuperacion.regla_vigente(db)
 
     checks = []
     fecha_envio = _fecha_en_enviados(username, msg_id)
+    localizador = entregado_sin_identificador.Localizador(username, msg_id)
+    estados = await _estados_locales(
+        body.recipients, local_domains, msg_id, localizador
+    )
+    # Solo direcciones, igual que al recuperar: lo comprobado es lo que luego se recupera.
+    body.recipients = direcciones_destinatarios.solo_direcciones(body.recipients)
     for recipient in body.recipients:
         recipient = recipient.strip().lower()
 
         if not _is_local_domain(recipient, local_domains):
-            if plazo_recuperacion.vencido(fecha_envio):
+            if plazo_recuperacion.vencido(
+                fecha_envio, minutos=regla.minutos_externos()
+            ):
                 checks.append(
                     {
                         "recipient": recipient,
                         "can_recall": False,
                         "can_request": False,
                         "fuera_de_plazo": True,
-                        "reason": plazo_recuperacion.motivo(fecha_envio),
+                        "reason": plazo_recuperacion.motivo(fecha_envio, regla),
                         "was_read": None,
                     }
                 )
@@ -624,7 +748,9 @@ async def check_recallable(
             )
             continue
 
-        matches = _doveadm_search(recipient, msg_id)
+        # Ya consultado, todos los buzones a la vez (ver _estados_locales).
+        id_local, info = estados[recipient]
+        matches = bool(info.get("folders"))
         if not matches:
             checks.append(
                 {
@@ -636,15 +762,19 @@ async def check_recallable(
             )
             continue
 
-        info = _doveadm_fetch_info(recipient, msg_id)
         was_read = info.get("was_read", None)
-        if plazo_recuperacion.vencido(info.get("received")):
+        # Sin leer se recupera siempre; ya leído, solo dentro del plazo (19/11/2026).
+        if plazo_recuperacion.fuera_de_plazo(
+            info.get("received"), info.get("was_read"), regla=regla
+        ):
             checks.append(
                 {
                     "recipient": recipient,
                     "can_recall": False,
                     "fuera_de_plazo": True,
-                    "reason": plazo_recuperacion.motivo(info.get("received")),
+                    "reason": plazo_recuperacion.motivo(
+                        info.get("received"), regla, info.get("was_read")
+                    ),
                     "was_read": was_read,
                 }
             )
@@ -664,7 +794,7 @@ async def check_recallable(
     vencidos = [c for c in checks if c.get("fuera_de_plazo")]
     return {
         "checks": checks,
-        "plazo_minutos": plazo_recuperacion.minutos_maximos(),
+        "plazo_minutos": regla.minutos_externos(),
         # Aviso para mostrar en pantalla cuando ya no se puede recuperar a nadie por el plazo.
         "aviso": (
             vencidos[0]["reason"]

@@ -57,6 +57,7 @@ from app.safelinks import inbound_rewriter  # noqa: E402
 
 from app import organizacion  # noqa: E402
 import cuerpo_trozos  # noqa: E402  (05/11/2026: cuerpo reescrito en trozos de 64 KB)
+import cuerpo_analisis  # noqa: E402  (13/12/2026: cuerpo completo para analizar, leído una vez)
 import tiempo_analisis  # noqa: E402  (05/11/2026: presupuesto de tiempo por mensaje)
 
 # Respaldo si la base no responde: ORG_DOMINIOS_ENLACES o todos los dominios propios.
@@ -293,12 +294,8 @@ async def on_header(cmd) -> Continue:
 
 async def on_body_chunk(cmd) -> Continue:
     st = _st()
-    if len(st["body"]) < MAX_BODY:
-        st["body"].extend(cmd.data_raw or b"")
-        if len(st["body"]) >= MAX_BODY:
-            st["trunc"] = True   # cuerpo grande: no reescribir (entregar intacto)
-    else:
-        st["trunc"] = True
+    # 13/12/2026: se guarda el cuerpo completo para analizar; MAX_BODY solo limita la reescritura.
+    cuerpo_analisis.guardar_trozo(st, cmd.data_raw, MAX_BODY)
     return Continue()
 
 
@@ -307,8 +304,11 @@ def _extract_text(headers, body: bytes, st=None) -> str:
     parts = [subj]
     _fallidas = 0
     try:
-        raw = b"\r\n".join(f"{n}: {t}".encode("utf-8", "replace") for n, t in headers) + b"\r\n\r\n" + body
-        msg = message_from_bytes(raw)
+        if st is not None and "body" in st:
+            msg = cuerpo_analisis.mensaje(st)   # ya interpretado: no se repite (13/12/2026)
+        else:
+            raw = b"\r\n".join(f"{n}: {t}".encode("utf-8", "replace") for n, t in headers) + b"\r\n\r\n" + body
+            msg = message_from_bytes(raw)
         for p in msg.walk():
             ct = p.get_content_type()
             if ct in ("text/plain", "text/html"):
@@ -365,8 +365,7 @@ async def _inbound_safeattach(st, pool) -> list:
             return []
         if any(n.lower() == "x-maquita-quarantine" for n, _ in st["headers"]):
             return []
-        raw = _reconstruct(st["headers"], bytes(st["body"]))
-        msg = message_from_bytes(raw)
+        msg = cuerpo_analisis.mensaje(st)
         mid = next((v for n, v in st["headers"] if n.lower() == "message-id"), "")
         flagged = []
         presupuesto = tiempo_analisis.Presupuesto()
@@ -388,7 +387,12 @@ async def _inbound_safeattach(st, pool) -> list:
                 payload = part.get_payload(decode=True) or b""
             except Exception:
                 continue
-            if not payload or len(payload) > 25_000_000:
+            if not payload:
+                continue
+            if len(payload) > cuerpo_analisis.MAX_ADJUNTO:
+                # 13/12/2026: antes pasaba en silencio; ahora queda la marca sin-analizar.
+                st["sin_analizar"] = st.get("sin_analizar", 0) + 1
+                tiempo_analisis.anotar_sin_analizar(st.get("from", ""), fn, ValueError("adjunto mayor que el tope de análisis"))
                 continue
             trabajos.append((fn, ct, payload))
 
@@ -421,7 +425,15 @@ async def _inbound_safeattach(st, pool) -> list:
                             # R-04: un motor obligatorio caido es fallo CERRADO, no un adjunto limpio
                             reason += "; motor obligatorio caido: " + ",".join(errs)
                     elif res == "clean":
-                        cache_adjuntos.guardar_limpio(h)
+                        if str(((rep or {}).get("details") or {}).get("detonation", "")) == "timeout":
+                            # 13/12/2026: la detonación no terminó. Se conserva el veredicto de los demás
+                            # motores, pero el correo lleva la marca «sin-analizar» y no se guarda como limpio.
+                            res = "clean-sin-detonar"
+                            st["sin_analizar"] = st.get("sin_analizar", 0) + 1
+                            tiempo_analisis.anotar_sin_analizar(st.get("from", ""), fn, TimeoutError("detonación sin terminar"))
+                            _anotar_fallo_analisis()
+                        else:
+                            cache_adjuntos.guardar_limpio(h)
                     tiempo_analisis.anotar_adjunto(fn, t_ini, res or "limpio", psize)
                     return (fn, ct, psize, reason)
                 except Exception as _e_scan:
@@ -523,12 +535,12 @@ async def _inbound_impersonation(st, pool, locals_) -> list:
 
 
 async def _inbound_safelinks(st, pool, locals_) -> Continue:
-    if st.get("trunc"):
-        return Continue()   # cuerpo truncado -> entregar intacto (fail-safe)
     if not any((r.split("@")[-1] in locals_) for r in st["rcpts"] if "@" in r):
         return Continue()   # sin destinatario local
     manips = []
-    if await _inbound_enabled(pool):
+    # 13/12/2026: un cuerpo grande no se reescribe (se entrega intacto), pero SÍ se analiza;
+    # antes se salía aquí y los adjuntos de un entrante de más de 12 MB no se analizaban.
+    if not st.get("trunc") and await _inbound_enabled(pool):
         raw = _reconstruct(st["headers"], bytes(st["body"]))
         new_body = inbound_rewriter.rewrite_inbound(raw)
         if new_body:
@@ -568,6 +580,8 @@ async def on_end_of_message(cmd) -> Continue:
             res = await _inbound_safelinks(st, pool, locals_)  # ENTRANTE
         # Duración de cada mensaje en el registro (05/11/2026): antes no se sabía cuánto retenía el DATA.
         tiempo_analisis.anotar_mensaje(sender, "saliente" if dom in locals_ else "entrante", t_msg, bool(st.get("parcial_tiempo")))
+        if st.get("cortado"):
+            st["scan_partial"] = True   # mayor que el tope de análisis: no se vio completo
         if st.get("scan_partial") or st.get("parcial_tiempo") or st.get("sin_analizar"):
             manips = list(getattr(res, "manipulations", None) or [])
             if st.get("scan_partial"):

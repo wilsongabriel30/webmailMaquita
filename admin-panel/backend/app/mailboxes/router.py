@@ -429,16 +429,12 @@ async def cambiar_titular(
 @router.get("/quota/all")
 async def get_all_quotas(request: Request, admin: dict = Depends(get_current_admin)):
     """Get quota usage for all mailboxes."""
+    from app.wrappers.doveadm import quotas_todos
     db = _db(request)
-    users = await db.fetch("SELECT username FROM mailbox WHERE active = true ORDER BY username")
-    quotas = {}
-    for u in users:
-        try:
-            q = await get_quota(u["username"])
-            quotas[u["username"]] = q
-        except Exception:
-            quotas[u["username"]] = {"used_bytes": 0, "limit_bytes": 0, "percent": 0, "messages": 0}
-    return quotas
+    users = await db.fetch("SELECT username FROM mailbox WHERE active = true")
+    todas = await quotas_todos()
+    vacio = {"used_bytes": 0, "limit_bytes": 0, "percent": 0, "messages": 0}
+    return {u["username"]: todas.get(u["username"], dict(vacio)) for u in users}
 
 @router.post("/{username:path}/impersonate")
 async def impersonate_mailbox(username: str, request: Request, admin: dict = Depends(require_role("superadmin"))):

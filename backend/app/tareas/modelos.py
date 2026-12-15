@@ -61,3 +61,11 @@ CREATE INDEX IF NOT EXISTS idx_task_cards_asignada ON task_cards(asignada) WHERE
 async def asegurar_tablas(pool: asyncpg.Pool) -> None:
     await pool.execute(DDL)
     await pool.execute(archivo.DDL)  # quitar del tablero (05/11/2026)
+    from app.tareas import alertas
+
+    await pool.execute(alertas.DDL)  # alertas de quien asignó (27/11/2026)
+    from app.tareas import alertas_auto
+
+    await pool.execute(
+        alertas_auto.DDL
+    )  # alertas automáticas según el plazo (27/11/2026)

@@ -13,6 +13,7 @@ import { cuentaDeCarpeta } from '../../lib/cuentas';
 import { separarCitado } from '../../lib/borradorCitado';
 import { cargarAdjuntosDelBorrador, cargarAdjuntosDelReenvio, filtrarPeligrosos, huellaAdjuntos, type ArchivoAdjunto } from '../../lib/adjuntosBorrador';
 import { tomarArchivosParaRedaccion } from '../../lib/archivosParaRedaccion';
+import { tomarAdjuntosHandoff } from '../../lib/adjuntosHandoff';
 import { borradorVigente, leerEstadoRedaccion } from '../../lib/estadoRedaccion';
 import { CitaMarcable } from './CitaMarcable';
 import { TIPO_ARRASTRE_CORREOS, EVENTO_ADJUNTAR_CORREO, correosArrastrados, descargarCorreosComoEml, type CorreoAAdjuntar } from '../../lib/correosComoAdjunto';
@@ -70,6 +71,7 @@ import { textoErrorEnvio } from '../../lib/mensajeErrorEnvio';
 import { anotarEnvioReciente, retirarEnvioReciente } from '../../lib/enviosRecientes';   // envío sin aviso de «enviando» (13/11/2026)
 import { reabrirRedaccion } from './reabrirRedaccion';
 import { paraCampoFechaHora } from '../../lib/fechaCampoLocal';
+import { segundosParaArrepentirse, SEGUNDOS_RETENIDO_EN_COLA } from '../../lib/esperaArrepentirse';   // interno: sin espera (13/12/2026)
 import { envioPrevioSi, huellaDeEnvio, idDeIntento, paraCola } from '../../lib/intentoEnvio';   // un identificador por intento (13/11/2026)
 
 // Module-level pending send map (persists after compose unmounts)
@@ -119,6 +121,8 @@ export function ComposePanel({ win }: Props) {
   // Importancia elegida en la cinta (barra principal): llega por EVENTO_IMPORTANCIA y se reinicia al abrir.
   const [importance, setImportance] = useState<Importancia>('normal');
   const [attachments, setAttachments] = useState<AttachmentFile[]>(estadoPrevio?.attachments ?? []);
+  // true si el handoff prometió un adjunto que no llegó: fuerza el aviso al enviar (04/12/2026).
+  const faltoAdjuntoRef = useRef(false);
   const [mostrarNube, setMostrarNube] = useState(false);
   // «Correo como adjunto» (menú Insertar): selector de correos del buzón (09/11/2026).
   const [mostrarSelectorCorreo, setMostrarSelectorCorreo] = useState(false);
@@ -148,10 +152,32 @@ export function ComposePanel({ win }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Archivos que esperaban a esta ventana (p. ej. un PDF firmado desde el visor con «Responder con
-  // el PDF firmado», 09/11/2026): entran como adjuntos normales al montarse el editor.
+  // Archivos que esperaban a esta redacción (p. ej. un PDF firmado desde el visor): llegan por
+  // IndexedDB (handoff, lo ven todas las ventanas) atados al id de ComposeData.adjuntos_handoff;
+  // si no hay id, por la cola en memoria (vía de respaldo, misma pestaña). Reemplaza la cola en
+  // memoria que se perdía al abrir la redacción en ventana aparte (04/12/2026).
   useEffect(() => {
     if (estadoPrevio) return;
+    const idHandoff = win.data?.adjuntos_handoff;
+    if (idHandoff) {
+      let cancelado = false;
+      void (async () => {
+        const entrega = await tomarAdjuntosHandoff(idHandoff);
+        if (cancelado) return;
+        const archivos = entrega?.archivos ?? [];
+        if (archivos.length) {
+          setAttachments(prev => [...prev, ...archivos.map(f => ({ name: f.name, size: f.size, type: f.type, file: f }))]);
+        }
+        const esperados = entrega?.esperados ?? 1;
+        if (archivos.length < esperados) {
+          // Blindaje: se prometieron N archivos y llegaron menos. Avisar y registrar.
+          faltoAdjuntoRef.current = true;
+          showToast('No se pudo adjuntar el documento. Descárgalo del correo original y adjúntalo a mano antes de enviar.');
+          try { void api.post('/telemetria/app', { evento: 'adjunto_perdido_handoff', esperados, recibidos: archivos.length, origen: win.data?.adjuntos_handoff_origen || '' }); } catch { /* best effort */ }
+        }
+      })();
+      return () => { cancelado = true; };
+    }
     const iniciales = tomarArchivosParaRedaccion();
     if (!iniciales.length) return;
     setAttachments(prev => [...prev, ...iniciales.map(f => ({ name: f.name, size: f.size, type: f.type, file: f }))]);
@@ -607,6 +633,15 @@ export function ComposePanel({ win }: Props) {
     if (!subject.trim()) {
       if (!window.confirm("¿Enviar sin asunto?")) return;
     }
+    // Blindaje (04/12/2026): si esta redacción venía de «firmar y responder/reenviar» o el cuerpo
+    // dice «adjunto…» pero no hay NINGÚN archivo, preguntar antes de enviar (como Outlook/Gmail).
+    {
+      const exigeAdjunto = faltoAdjuntoRef.current || (win.data?.adjuntos_handoff_origen || '').startsWith('firmar');
+      const cuerpoDiceAdjunto = /adjunt/i.test(editor ? editor.getText() : '');
+      if ((exigeAdjunto || cuerpoDiceAdjunto) && attachments.filter(a => a.file).length === 0) {
+        if (!window.confirm('Dice que adjuntas un documento pero no hay ningún archivo. ¿Enviar de todos modos?')) return;
+      }
+    }
     // -- DLP: prevención de fuga de datos sensibles --
     let dlpOverride = false;
     let dlpReason = '';
@@ -671,12 +706,13 @@ export function ComposePanel({ win }: Props) {
     closeCompose(winId);
     // Desde este instante el correo se ve en «Enviados»; el envío real sigue por detrás (13/11/2026).
     const idReciente = anotarEnvioReciente(subject, recipients);
-    const SEGUNDOS_PARA_ARREPENTIRSE = 3;   // antes 5 (15/11/2026: el correo interno debe llegar al instante)
+    // 13/12/2026: entre personas de la casa, sin espera (queda «Recuperar correo»); con alguien de fuera, 3 s.
+    const SEGUNDOS_PARA_ARREPENTIRSE = segundosParaArrepentirse(sendPayload.to, sendPayload.cc, sendPayload.bcc);
 
     // El correo se guarda en la cola de salida ANTES de empezar la cuenta atrás, retenido hasta
     // que esta venza. Así deja de vivir solo en memoria: si la pestaña se cierra durante esos
     // segundos, el correo sigue ahí y sale al volver a abrir, en lugar de perderse sin aviso.
-    const guardadoEnColaReal = addToOutbox(paraCola(sendPayload), { retenidoHasta: Date.now() + SEGUNDOS_PARA_ARREPENTIRSE * 1000, id: idEnvio })
+    const guardadoEnColaReal = addToOutbox(paraCola(sendPayload), { retenidoHasta: Date.now() + Math.max(SEGUNDOS_PARA_ARREPENTIRSE, SEGUNDOS_RETENIDO_EN_COLA) * 1000, id: idEnvio })
       .catch(() => null); // Si no se pudo guardar, el envío sigue su curso como antes.
     // El envío NUNCA espera a la base local más de 3 s (13/11/2026): con la base del navegador
     // bloqueada, esta promesa no terminaba, el correo no salía y se quedaba en Borradores sin
@@ -706,7 +742,7 @@ export function ComposePanel({ win }: Props) {
     };
 
     // Sin cuenta atrás ni «Enviando…» (pedido del personal, 13/11/2026): un aviso corto con «Deshacer».
-    const toastId = showToast(navigator.onLine ? 'Correo enviado' : 'Sin internet: el correo saldrá solo al volver la conexión', { label: 'Deshacer', onClick: () => {
+    const toastId = showToast(navigator.onLine ? 'Correo enviado' : 'Sin internet: el correo saldrá solo al volver la conexión', SEGUNDOS_PARA_ARREPENTIRSE === 0 ? undefined : { label: 'Deshacer', onClick: () => {
       window.dispatchEvent(new CustomEvent('envio-en-curso', { detail: false }));
       retirarEnvioReciente(idReciente);
       const p = pendingSendMap.get(winId); if (p) { clearTimeout(p.timerId); pendingSendMap.delete(winId); }

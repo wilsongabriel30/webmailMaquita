@@ -50,7 +50,7 @@ export function AsignarTareaDialogo({ abierto, onCerrar, onCreada, correo, titul
 
   const guardar = async () => {
     if (!titulo.trim()) { setError('Escribe el título de la tarea'); return; }
-    if (!asignados.length) { setError('Elige al menos una persona'); return; }
+    // Sin personas: tarea propia, para uno mismo (el servidor la asigna a quien la crea; 27/11/2026).
     setGuardando(true); setError('');
     try {
       const datos = {
@@ -78,7 +78,7 @@ export function AsignarTareaDialogo({ abierto, onCerrar, onCreada, correo, titul
         <label style={lbl}>Título</label>
         <input value={titulo} onChange={e => setTitulo(e.target.value)} style={inp} autoFocus placeholder="¿Qué hay que hacer?" />
 
-        <label style={lbl}>Asignar a</label>
+        <label style={lbl}>Asignar a <span style={{ fontWeight: 400 }}>(déjelo vacío para que sea una tarea propia)</span></label>
         <SelectorPersonas valor={asignados} onChange={setAsignados} />
 
         <label style={lbl}>Plazo (fecha y hora)</label>
@@ -119,7 +119,7 @@ export function AsignarTareaDialogo({ abierto, onCerrar, onCreada, correo, titul
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
           <button type="button" onClick={onCerrar} style={{ padding: '8px 16px', border: '1px solid #c8c6c4', background: '#fff', borderRadius: 4, cursor: 'pointer' }}>Cancelar</button>
           <button type="button" onClick={guardar} disabled={guardando} style={{ padding: '8px 18px', border: 'none', background: '#0078d4', color: '#fff', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}>
-            {guardando ? 'Guardando…' : 'Asignar'}
+            {guardando ? 'Guardando…' : asignados.length ? 'Asignar' : 'Guardar para mí'}
           </button>
         </div>
       </div>

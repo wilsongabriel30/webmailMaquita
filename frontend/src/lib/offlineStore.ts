@@ -178,7 +178,48 @@ const ALMACENES_BASICOS = ["messages", "actions", "folders", "outbox"];
 // con varias ventanas o disco lento (678 reportes en 14 días en la telemetría).
 const ESPERA_BASE_MS = 10000;
 
+// 30/11/2026 — UNA sola conexión por página, reutilizada. Antes cada llamada abría otra y nadie la cerraba
+// (los contadores la pedían cada 5 s): decenas de miles de conexiones vivas al día, en la página y en el
+// proceso central del navegador, y Teams entero se volvía lento tras días abierto (PEDIDO-20261130).
+// Se vuelve a abrir solo si se cierra (otra ventana sube la versión, se borra la base o el navegador la suelta).
+let conexion: Promise<IDBDatabase> | null = null;
+// Tras 3 fallos seguidos no se insiste en cada llamada: se espera 1, 5 y luego 15 min antes de reintentar.
+const ESPERAS_TRAS_FALLOS_MS = [60_000, 300_000, 900_000];
+let fallosSeguidos = 0;
+let reintentarDesde = 0;
+
+/** Error de «aún en espera tras varios fallos»: quien sondea en segundo plano puede callarlo. */
+export function esEsperaBaseLocal(e: unknown): boolean {
+  return e instanceof Error && e.name === "BaseLocalEnEspera";
+}
+
 export function openDB(): Promise<IDBDatabase> {
+  if (conexion) return conexion;
+  if (Date.now() < reintentarDesde) {
+    const e = new Error("La base local del navegador no responde");
+    e.name = "BaseLocalEnEspera";
+    return Promise.reject(e);
+  }
+  const promesa = abrirBase().then((db) => {
+    fallosSeguidos = 0;
+    reintentarDesde = 0;
+    const soltar = () => { if (conexion === promesa) conexion = null; };
+    db.onversionchange = () => { try { db.close(); } catch { /* ya cerrada */ } soltar(); };
+    db.onclose = soltar;
+    return db;
+  }).catch((e) => {
+    if (conexion === promesa) conexion = null;
+    fallosSeguidos += 1;
+    if (fallosSeguidos >= 3) {
+      reintentarDesde = Date.now() + ESPERAS_TRAS_FALLOS_MS[Math.min(fallosSeguidos - 3, ESPERAS_TRAS_FALLOS_MS.length - 1)];
+    }
+    throw e;
+  });
+  conexion = promesa;
+  return promesa;
+}
+
+function abrirBase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME);
     let resuelta = false;

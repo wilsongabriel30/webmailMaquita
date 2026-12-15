@@ -9,6 +9,7 @@ import type { Comentario, Tarea } from './tipos';
 import { ESTADO_NOMBRE, PRIORIDAD_NOMBRE, RECURRENCIAS, fechaCorta, nombreDe } from './tipos';
 import { StepsList } from '../tasks/components/StepsList';
 import { sanitizeHtml } from '../../lib/sanitize';
+import { AlertasTarea } from './AlertasTarea';
 
 interface Props { tarea: Tarea; yo: string; onCerrar: () => void; onCambio: (t: Tarea | null) => void }
 const btn: React.CSSProperties = { padding: '6px 12px', borderRadius: 4, border: '1px solid #c8c6c4', background: '#fff', cursor: 'pointer', fontSize: 13 };
@@ -115,6 +116,8 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
         </div>
       )}
       {error && <div style={{ color: '#a4262c', fontSize: 13, marginTop: 8 }}>{error}</div>}
+
+      <AlertasTarea tarea={tarea} yo={yo} />
 
       <label style={lbl}>Subtareas</label>
       <StepsList cardId={tarea.id} />

@@ -1,6 +1,9 @@
 import asyncio
+import json
 import logging
+import os
 import re
+import time
 from asyncio.subprocess import PIPE
 from app.wrappers.privilegios import con_sudo
 
@@ -68,6 +71,59 @@ async def verify_password(username: str, password: str) -> bool:
     _validate_user(username)
     out, err, rc = await _run("doveadm", "auth", "test", username, password)
     return rc == 0 and "auth succeeded" in (out + err).lower()
+
+
+_QUOTA_CACHE = "/var/lib/maquita-admin/quotas-cache.json"
+_QUOTA_TTL = 600  # 10 min: la vista de cuotas del panel no necesita tiempo real
+
+
+async def quotas_todos(force: bool = False) -> dict:
+    """Cuota de TODOS los buzones en UNA sola llamada (doveadm quota get -A) y
+    CACHEADA en disco (TTL 10 min): el panel abre al instante y solo se recalcula
+    cuando el cache vence o force=True. (30/11: una sola llamada; 02/12: cache.)"""
+    if not force:
+        try:
+            st = os.stat(_QUOTA_CACHE)
+            if (time.time() - st.st_mtime) < _QUOTA_TTL:
+                with open(_QUOTA_CACHE, "r", encoding="utf-8") as fh:
+                    return json.load(fh)
+        except (OSError, ValueError):
+            pass
+    resultado: dict = {}
+    out, _, rc = await _run("doveadm", "quota", "get", "-A")
+    if rc != 0:
+        # si doveadm falla, preferimos devolver el cache viejo antes que vacio
+        try:
+            with open(_QUOTA_CACHE, "r", encoding="utf-8") as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return resultado
+    for line in out.strip().split("\n"):
+        parts = line.split()
+        if len(parts) < 4 or "@" not in parts[0]:
+            continue  # salta la cabecera y filas sin usuario
+        q = resultado.setdefault(parts[0], {"used_bytes": 0, "limit_bytes": 0, "percent": 0, "messages": 0})
+        try:
+            if "STORAGE" in parts:
+                idx = parts.index("STORAGE")
+                q["used_bytes"] = int(parts[idx + 1]) * 1024
+                q["limit_bytes"] = int(parts[idx + 2]) * 1024 if parts[idx + 2] != "-" else 0
+                if q["limit_bytes"] > 0:
+                    q["percent"] = round(q["used_bytes"] / q["limit_bytes"] * 100, 1)
+            elif "MESSAGE" in parts:
+                idx = parts.index("MESSAGE")
+                q["messages"] = int(parts[idx + 1])
+        except (ValueError, IndexError):
+            pass
+    try:
+        os.makedirs(os.path.dirname(_QUOTA_CACHE), exist_ok=True)
+        _tmp = _QUOTA_CACHE + ".tmp"
+        with open(_tmp, "w", encoding="utf-8") as fh:
+            json.dump(resultado, fh)
+        os.replace(_tmp, _QUOTA_CACHE)
+    except OSError:
+        pass
+    return resultado
 
 
 async def get_quota(username: str) -> dict:

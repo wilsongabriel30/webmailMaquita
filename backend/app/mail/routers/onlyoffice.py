@@ -61,6 +61,10 @@ _OFFICE_EXT = {
     "pptx",
     "ppt",
     "odp",
+    # Con macros (14/12/2026): el visor los abre en solo lectura y no ejecuta VBA.
+    "xlsm",
+    "docm",
+    "pptm",
 }
 
 
@@ -306,6 +310,9 @@ async def office_editor_config(
         "pptx": "slide",
         "ppt": "slide",
         "odp": "slide",
+        "xlsm": "cell",
+        "docm": "word",
+        "pptm": "slide",
     }
     doc_type = doc_type_map.get(ext, "word")
 
