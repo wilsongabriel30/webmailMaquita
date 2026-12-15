@@ -213,6 +213,17 @@ if [[ "${1:-}" == "--solo-frontend" ]]; then
         echo -e "${RED}AVISO: el backend está caído — revisar: journalctl -u ${BACKEND_SERVICE}${NC}"
     fi
 else
+# 15/12/2026: si existe, el reinicio pasa antes el tráfico de nginx al respaldo y no da 503/500
+# («no live upstreams»). Ver /usr/local/sbin/webmail-reinicio-sin-corte.sh.
+if [[ -x /usr/local/sbin/webmail-reinicio-sin-corte.sh ]]; then
+echo -e "\n${YELLOW}[4/5] Reiniciando backend sin corte (respaldo primero)...${NC}"
+if /usr/local/sbin/webmail-reinicio-sin-corte.sh; then
+    echo -e "${GREEN}Backend y respaldo reiniciados sin corte${NC}"
+else
+    echo -e "${RED}ERROR en el reinicio sin corte: ver /var/log/webmail-reinicio-sin-corte.log${NC}"
+    exit 1
+fi
+else
 # Durante el reinicio hay respuestas 502/503 esperadas: el vigía de capacidad no las toma por avería.
 touch /run/maquita-despliegue 2>/dev/null || true
 echo -e "\n${YELLOW}[4/5] Reiniciando backend...${NC}"
@@ -249,6 +260,7 @@ if systemctl list-unit-files --no-legend "${RESPALDO_SERVICE}.service" 2>/dev/nu
     fi
 fi
 fi
+fi  # fin del reinicio clásico (sin webmail-reinicio-sin-corte.sh)
 
 # --- Paso 6: Verificación final ---
 echo -e "\n${YELLOW}[5/5] Verificación...${NC}"

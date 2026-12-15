@@ -22,7 +22,12 @@ async def subscribe(request: Request, username: str = Depends(get_current_user))
     if not endpoint or not keys.get("p256dh") or not keys.get("auth"):
         raise HTTPException(status_code=400, detail="Suscripción inválida")
     await service.guardar(
-        request.app.state.db_pool, username, endpoint, keys["p256dh"], keys["auth"]
+        request.app.state.db_pool,
+        username,
+        endpoint,
+        keys["p256dh"],
+        keys["auth"],
+        sid=getattr(request.state, "sid", None),
     )
     return {"ok": True}
 
