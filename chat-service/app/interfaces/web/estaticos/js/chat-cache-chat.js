@@ -89,10 +89,16 @@
             if (!disponible() || !url || (opciones && opciones.method && opciones.method !== 'GET')) {
                 return respuesta;
             }
-            if (url.indexOf('/api/chat/conversations') >= 0 && url.indexOf('/messages') < 0) {
+            // Solo la LISTA (GET /api/chat/conversations, con o sin ?parametros). Antes valia
+            // cualquier ruta que empezara asi: /conversations/245/escritura respondia sin
+            // conversaciones y guardaba una lista VACIA encima de la buena (T-49, 15/12/2026).
+            var ruta = url.replace(/^https?:\/\/[^\/]+/, '').split('?')[0].replace(/\/+$/, '');
+            if (ruta === '/api/chat/conversations') {
                 respuesta.then(function (r) {
+                    if (!r.ok) return;
                     r.clone().json().then(function (d) {
-                        guardarLista(d.conversations || d.conversaciones || []);
+                        var lista = d && (d.conversations || d.conversaciones);
+                        if (Array.isArray(lista)) guardarLista(lista);
                     }).catch(function () {});
                 }).catch(function () {});
             } else {
