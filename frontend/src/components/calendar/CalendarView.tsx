@@ -140,7 +140,8 @@ const [showScheduling, setShowScheduling] = useState(false);
     fetchCalendars().then((cals) => {
       if (cals) {
         setCalendars(cals);
-        setSelectedCalendarIds(new Set(cals.map((c) => c.id)));
+        // Se SUMAN a los ya marcados: si la lista de compartidos llegó antes, no se pierden (16/12/2026).
+        setSelectedCalendarIds((prev) => new Set([...prev, ...cals.map((c) => c.id)]));
       }
     });
     listSharedWithMe().then((shared) => {

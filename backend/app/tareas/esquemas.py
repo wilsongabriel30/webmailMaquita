@@ -25,6 +25,9 @@ class TareaAsignar(BaseModel):
     titulo: str
     descripcion: str = ""
     asignados: list[str] = Field(default_factory=list)  # correos
+    conocimiento: list[str] = Field(
+        default_factory=list
+    )  # en conocimiento: ven y comentan (16/12/2026)
     plazo: Optional[datetime] = None
     prioridad: str = "medium"
     etiquetas: list[str] = Field(default_factory=list)
@@ -38,12 +41,17 @@ class TareaAsignar(BaseModel):
     )
     correo: Optional[CorreoRef] = None
     subtareas: list[str] = Field(default_factory=list)
+    duracion_min: Optional[int] = (
+        None  # tiempo estimado: tamaño del bloque en la agenda (16/12/2026)
+    )
 
 
 class TareaEditar(BaseModel):
     titulo: Optional[str] = None
     descripcion: Optional[str] = None
     asignados: Optional[list[str]] = None
+    conocimiento: Optional[list[str]] = None
+    duracion_min: Optional[int] = None
     plazo: Optional[datetime] = None
     quitar_plazo: bool = False
     prioridad: Optional[str] = None
@@ -85,6 +93,9 @@ class TareaOut(BaseModel):
     titulo: str
     descripcion: str
     asignados: list[str]
+    conocimiento: list[str] = []
+    duracion_min: Optional[int] = None
+    inicio_plan: Optional[datetime] = None
     asignado_por: str
     # Quién creó la tarea, si no es quien la asignó (una tarea de lista asignada después).
     creada_por: Optional[str] = None

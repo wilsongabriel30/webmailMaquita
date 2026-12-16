@@ -1,5 +1,6 @@
 // Tarjeta/fila de una tarea con semáforo, asignados, plazo, avance de subtareas y aceptación.
 import type { Tarea } from './tipos';
+import { useNombres } from './useNombres';
 import { Dato, IcoCalendario, IcoClip, IcoComentario, IcoEscalada, IcoPasos, IcoPersona } from './IconosSeguimiento';
 import { estadoGuardado } from './columnasTablero';
 import { ESTADO_NOMBRE, PRIORIDAD_COLOR, PRIORIDAD_NOMBRE, SEMAFORO_COLOR, fechaCorta, nombreDe } from './tipos';
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export function Semaforo({ tarea }: { tarea: Tarea }) {
+  useNombres();
   const texto = tarea.estado === 'completada' ? 'Completada' : !tarea.plazo ? 'Sin plazo'
     : tarea.semaforo === 'rojo' ? (new Date(tarea.plazo) < new Date() ? 'Vencida' : 'Vence hoy')
     : tarea.semaforo === 'amarillo' ? 'Vence pronto' : 'A tiempo';

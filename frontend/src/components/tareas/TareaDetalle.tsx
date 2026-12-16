@@ -6,8 +6,12 @@ import { SelectorPersonas } from './SelectorPersonas';
 import { Semaforo } from './TarjetaTarea';
 import { Dato, IcoCalendario, IcoClip, IcoRepetir } from './IconosSeguimiento';
 import type { Comentario, Tarea } from './tipos';
+import { useNombres } from './useNombres';
+import { MENSAJE_JORNADA, fueraDeJornada } from './jornada';
+import { DURACIONES, textoBloque } from './duracion';
 import { ESTADO_NOMBRE, PRIORIDAD_NOMBRE, RECURRENCIAS, fechaCorta, nombreDe } from './tipos';
 import { StepsList } from '../tasks/components/StepsList';
+import { AdjuntosTarea } from '../tasks/components/AdjuntosTarea';
 import { sanitizeHtml } from '../../lib/sanitize';
 import { AlertasTarea } from './AlertasTarea';
 
@@ -25,6 +29,7 @@ function plazoLocal(iso?: string | null): string {
 }
 
 export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
+  useNombres();
   const mio = yo.toLowerCase();
   const soyAsignado = !!mio && tarea.asignados.some(a => a.toLowerCase() === mio);
   const soyAsignador = !!mio && (tarea.asignado_por || '').toLowerCase() === mio;
@@ -34,6 +39,8 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
   const [rechazando, setRechazando] = useState(false);
   const [editando, setEditando] = useState(false);
   const [asignados, setAsignados] = useState<string[]>(tarea.asignados);
+  const [conocimiento, setConocimiento] = useState<string[]>(tarea.conocimiento || []);
+  const [duracion, setDuracion] = useState<number>(tarea.duracion_min || 60);
   const [plazo, setPlazo] = useState(plazoLocal(tarea.plazo));
   const [prioridad, setPrioridad] = useState(tarea.prioridad);
   const [recurrencia, setRecurrencia] = useState(tarea.recurrencia || '');
@@ -52,7 +59,8 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
   };
   const comentar = () => ejecutar(async () => { await tareasApi.comentar(tarea.id, texto); setTexto(''); setComentarios(await tareasApi.comentarios(tarea.id)); });
   const guardarEdicion = () => ejecutar(async () => {
-    const t = await tareasApi.editar(tarea.id, { asignados, plazo: plazo ? new Date(plazo).toISOString() : null, quitar_plazo: !plazo, prioridad,
+    if (plazo && fueraDeJornada(plazo)) throw new Error(MENSAJE_JORNADA);
+    const t = await tareasApi.editar(tarea.id, { asignados, conocimiento, duracion_min: duracion, plazo: plazo ? new Date(plazo).toISOString() : null, quitar_plazo: !plazo, prioridad,
       recurrencia: recurrencia || null, quitar_recurrencia: !recurrencia, escalar_a: escalarA[0] || '' });
     setEditando(false); return t;
   });
@@ -62,8 +70,11 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
     : '¿Eliminar esta tarea para todos? Se borra con su historial y comentarios, y no se puede deshacer.')) return; ejecutar(async () => { await tareasApi.eliminar(tarea.id); onCambio(null); onCerrar(); }); };
   const abrirCorreo = () => { if (tarea.correo) window.location.href = `/webmail/?folder=${encodeURIComponent(tarea.correo.folder)}&uid=${tarea.correo.uid}`; };
 
+  // En el celular el detalle ocupa toda la pantalla; si no, quedaba cortado junto a la lista (16/12/2026).
+  const movil = typeof window !== 'undefined' && window.innerWidth < 768;
   return (
-    <div style={{ width: 400, minWidth: 340, background: '#fff', borderLeft: '1px solid #edebe9', height: '100%', overflowY: 'auto', padding: 16, fontFamily: "'Segoe UI', system-ui, sans-serif", boxSizing: 'border-box' }}>
+    <div style={{ width: 400, minWidth: 340, background: '#fff', borderLeft: '1px solid #edebe9', height: '100%', overflowY: 'auto', padding: 16, fontFamily: "'Segoe UI', system-ui, sans-serif", boxSizing: 'border-box',
+      ...(movil ? { position: 'fixed', inset: 0, width: '100%', minWidth: 0, height: '100%', zIndex: 1000, borderLeft: 'none' } : {}) }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
         <h3 style={{ margin: 0, fontSize: 17, flex: 1, textDecoration: tarea.estado === 'completada' ? 'line-through' : 'none' }}>{tarea.titulo}</h3>
         <button onClick={onCerrar} aria-label="Cerrar" style={{ ...btn, border: 'none', fontSize: 18, lineHeight: 1 }}>×</button>
@@ -73,7 +84,7 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
         <span style={{ background: '#f3f2f1', borderRadius: 10, padding: '1px 7px' }}>{ESTADO_NOMBRE[tarea.estado]}</span>
         {tarea.recurrencia && <Dato icono={<IcoRepetir />}>{RECURRENCIAS.find(r => r.valor === tarea.recurrencia)?.nombre}</Dato>}
       </div>
-      <div style={{ fontSize: 13, marginTop: 8 }}><b>Asignada a:</b> {tarea.asignados.map(nombreDe).join(', ')} · <b>por:</b> {nombreDe(tarea.asignado_por)}{tarea.creada_por && <> · <b>creada por:</b> {nombreDe(tarea.creada_por)}</>}</div>
+      <div style={{ fontSize: 13, marginTop: 8 }}><b>Asignada a:</b> {tarea.asignados.map(nombreDe).join(', ')} · <b>por:</b> {nombreDe(tarea.asignado_por)}{tarea.creada_por && <> · <b>creada por:</b> {nombreDe(tarea.creada_por)}</>}{tarea.estado === 'completada' && tarea.completada_por && <> · <b>completada por:</b> {nombreDe(tarea.completada_por)}{tarea.asignados.includes(tarea.completada_por) ? '' : ' (no la persona asignada)'}</>}{(tarea.conocimiento || []).length > 0 && <> · <b>en conocimiento:</b> {(tarea.conocimiento || []).map(nombreDe).join(', ')}</>}</div>
       {tarea.aceptacion === 'aceptada' && <div style={{ fontSize: 12, color: '#107c10', marginTop: 4 }}>Aceptada por el asignado</div>}
       {tarea.aceptacion === 'rechazada' && <div style={{ fontSize: 12, color: '#a4262c', marginTop: 4 }}>Rechazada: {tarea.motivo_rechazo || 'sin motivo'}</div>}
       {tarea.escalado_en && <div style={{ fontSize: 12, color: '#a4262c', marginTop: 4 }}>Escalada al jefe el {fechaCorta(tarea.escalado_en)}</div>}
@@ -106,6 +117,11 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
       {editando && (
         <div style={{ background: '#faf9f8', borderRadius: 6, padding: '4px 12px 12px', marginTop: 10 }}>
           <label style={lbl}>Asignar a</label><SelectorPersonas valor={asignados} onChange={setAsignados} />
+          <label style={lbl}>En conocimiento</label><SelectorPersonas valor={conocimiento} onChange={setConocimiento} />
+          <label style={lbl}>Tiempo estimado</label>
+          <select value={duracion} onChange={e => setDuracion(Number(e.target.value))} style={{ fontSize: 13, padding: '4px 6px' }} aria-label="Tiempo estimado">
+            {DURACIONES.map(([m, tx]) => <option key={m} value={m}>{tx}</option>)}
+          </select>
           <label style={lbl}>Plazo</label><input type="datetime-local" value={plazo} onChange={e => setPlazo(e.target.value)} style={inp} />
           <label style={lbl}>Prioridad</label>
           <select value={prioridad} onChange={e => setPrioridad(e.target.value as Tarea['prioridad'])} style={inp}>{Object.entries(PRIORIDAD_NOMBRE).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
@@ -119,8 +135,15 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
 
       <AlertasTarea tarea={tarea} yo={yo} />
 
+      {tarea.plazo && tarea.estado !== 'completada' && (
+        <div style={{ fontSize: 12, color: '#605e5c', marginTop: 8 }}>
+          📅 Bloque en la «Agenda de tareas»: <b>{textoBloque(tarea.plazo, tarea.duracion_min, tarea.inicio_plan)}</b>
+          {' '}· se puede mover desde el calendario
+        </div>)}
+      <label style={lbl}>Archivos de apoyo</label>
+      <AdjuntosTarea cardId={tarea.id} onCambio={() => {}} puedeQuitar={soyAsignador} puedeAgregar={soyAsignado || soyAsignador} />
       <label style={lbl}>Subtareas</label>
-      <StepsList cardId={tarea.id} />
+      <StepsList cardId={tarea.id} soloLectura={!soyAsignado && !soyAsignador} puedeQuitar={soyAsignador} />
 
       <label style={lbl}>Comentarios ({comentarios.length})</label>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

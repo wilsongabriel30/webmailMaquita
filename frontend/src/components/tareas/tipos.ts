@@ -7,6 +7,11 @@ export interface Tarea {
   titulo: string;
   descripcion: string;
   asignados: string[];
+  /** En conocimiento: ven y comentan, no son responsables (16/12/2026). */
+  conocimiento?: string[];
+  /** Tiempo estimado (min) y bloque planificado en la «Agenda de tareas» (16/12/2026). */
+  duracion_min?: number | null;
+  inicio_plan?: string | null;
   asignado_por: string;
   /** Quién creó la tarea, si no es quien la asignó (tarea de lista asignada después). */
   creada_por?: string | null;
@@ -48,7 +53,14 @@ export const RECURRENCIAS = [
   { valor: 'weekly', nombre: 'Cada semana' }, { valor: 'monthly', nombre: 'Cada mes' }, { valor: 'yearly', nombre: 'Cada año' },
 ];
 
+const NOMBRES = new Map<string, string>();
+/** Llena el directorio correo → nombre (lo hace useNombres). */
+export function registrarNombres(m: Record<string, string>): void {
+  Object.entries(m || {}).forEach(([c, n]) => { if (c && n) NOMBRES.set(c.toLowerCase(), n); });
+}
 export function nombreDe(correo: string): string {
+  const real = NOMBRES.get((correo || '').toLowerCase());
+  if (real) return real;
   return (correo || '').split('@')[0].replace(/\./g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 export function fechaCorta(iso: string | null): string {

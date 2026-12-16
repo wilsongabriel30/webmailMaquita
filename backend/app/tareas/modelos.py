@@ -69,3 +69,12 @@ async def asegurar_tablas(pool: asyncpg.Pool) -> None:
     await pool.execute(
         alertas_auto.DDL
     )  # alertas automáticas según el plazo (27/11/2026)
+    from app.tareas import conocimiento
+
+    await pool.execute(conocimiento.DDL)  # personas en conocimiento (16/12/2026)
+    from app.tareas import cumplimiento
+
+    await pool.execute(cumplimiento.DDL)  # quién marcó cada subtarea (16/12/2026)
+    from app.tareas import agenda
+
+    await pool.execute(agenda.DDL)  # bloques de la agenda de tareas (16/12/2026)

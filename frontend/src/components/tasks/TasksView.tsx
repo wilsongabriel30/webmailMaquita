@@ -113,7 +113,10 @@ export function TasksView() {
     return () => window.removeEventListener('refresh-tasks', handler);
   }, [fetchTasks, fetchLists]);
 
-  const abrirVista = (v: ActiveView) => { setActiveView(v); setSelectedTask(null); setBusqueda(''); };
+  const abrirVista = (v: ActiveView) => {
+    setActiveView(v); setSelectedTask(null); setBusqueda('');
+    if (window.innerWidth < 768) setSidebarVisible(false); // en el celular, al elegir una lista se ve la lista (16/12/2026)
+  };
   const buscar = useCallback((texto: string) => { setBusqueda(texto); setSelectedTask(null); }, [setSelectedTask]);
 
   // Soltar una tarea en la barra: en una lista la mueve; en «Mi día» o «Importante» la agrega.

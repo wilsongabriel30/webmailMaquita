@@ -540,6 +540,8 @@ class StepOut(BaseModel):
     completed: bool
     position: int
     created_at: datetime
+    completed_by: str | None = None  # quién la marcó (16/12/2026)
+    completed_at: datetime | None = None
 
 
 StepCreate.model_rebuild()
@@ -642,6 +644,11 @@ async def update_step(
         sets.append(f"completed = ${idx}")
         vals.append(data.completed)
         idx += 1
+        # Quién la marcó: lo ideal es que sea quien recibió la tarea, pero puede hacerlo quien la asignó (16/12/2026).
+        sets.append(f"completed_by = ${idx}")
+        vals.append(user if data.completed else None)
+        idx += 1
+        sets.append("completed_at = " + ("NOW()" if data.completed else "NULL"))
     if data.position is not None:
         sets.append(f"position = ${idx}")
         vals.append(data.position)

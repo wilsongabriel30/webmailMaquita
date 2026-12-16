@@ -17,6 +17,7 @@ JEFA, PERSONA, AJENA = "jefa@example.org", "persona@example.org", "ajena@example
 class _DB:
     def __init__(self, asignada=True, en_listas=()):
         self.asignada, self.en_listas = asignada, en_listas
+        self.conocimiento = ()
 
     async def fetchrow(self, sql, *a):
         return {
@@ -27,6 +28,8 @@ class _DB:
         }
 
     async def fetchval(self, sql, *a):
+        if "task_conocimiento" in sql:  # en conocimiento (16/12/2026)
+            return 1 if a[-1] in self.conocimiento else None
         return ID
 
 
@@ -157,3 +160,13 @@ def test_un_fallo_del_aviso_no_rompe_la_operacion(monkeypatch):
 
     monkeypatch.setattr(avisos, "emitir", emitir)
     assert asyncio.run(pasos_asignada.avisar_subtareas(_DB(), _Redis(), ID, JEFA)) == 0
+
+
+def test_en_conocimiento_solo_ve():
+    db = _DB()
+    db.conocimiento = (AJENA,)
+    assert asyncio.run(pasos_asignada.exigir(db, ID, AJENA, "ver")) == "conocimiento"
+    for accion in ("crear", "marcar", "editar", "borrar"):
+        with pytest.raises(HTTPException) as e:
+            asyncio.run(pasos_asignada.exigir(db, ID, AJENA, accion))
+        assert e.value.status_code == 403

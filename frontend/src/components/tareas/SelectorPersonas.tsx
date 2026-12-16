@@ -2,11 +2,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { tareasApi } from './api';
 import type { Persona } from './tipos';
+import { useNombres } from './useNombres';
 import { nombreDe } from './tipos';
 
 interface Props { valor: string[]; onChange: (v: string[]) => void; multiple?: boolean; placeholder?: string; autoFocus?: boolean }
 
 export function SelectorPersonas({ valor, onChange, multiple = true, placeholder = 'Escribe un nombre o correo…', autoFocus }: Props) {
+  useNombres();
   const [q, setQ] = useState('');
   const [resultados, setOp] = useState<Persona[]>([]);
   const [abierto, setAbierto] = useState(false);

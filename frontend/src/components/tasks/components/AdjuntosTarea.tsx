@@ -5,6 +5,7 @@ import { api } from '../../../api/client';
 import type { AdjuntoTarea } from '../types';
 import { COLORS } from '../types';
 import { seccion } from './estiloPanel';
+import { VistaPreviaAdjuntoLocal } from '../../compose/VistaPreviaAdjuntoLocal';
 
 const MAX_MB = 25;
 
@@ -24,11 +25,27 @@ async function explicarRechazo(res: Response): Promise<string> {
   return res.status === 413 ? `El archivo supera el límite de ${MAX_MB} MB.` : `No se pudo subir (HTTP ${res.status}).`;
 }
 
-export function AdjuntosTarea({ cardId, onCambio }: { cardId: string; onCambio: () => void }) {
+export function AdjuntosTarea({ cardId, onCambio, puedeQuitar = true, puedeAgregar = true }: {
+  cardId: string; onCambio: () => void;
+  /** En una tarea asignada solo quien la asignó quita archivos; quien está en conocimiento solo ve (16/12/2026). */
+  puedeQuitar?: boolean; puedeAgregar?: boolean;
+}) {
   const [adjuntos, setAdjuntos] = useState<AdjuntoTarea[]>([]);
   const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState('');
   const entrada = useRef<HTMLInputElement>(null);
+  // Al pulsar un archivo se abre el mismo visor de las vistas previas del correo (OnlyOffice en solo lectura
+  // para Word, Excel y PowerPoint; PDF, imágenes y texto en el navegador). 16/12/2026.
+  const [enVista, setEnVista] = useState<File | null>(null);
+  const abrir = async (a: AdjuntoTarea) => {
+    try {
+      const res = await fetch(`/api/tasks/adjuntos/${a.id}`, { credentials: 'include' });
+      if (!res.ok) throw new Error(String(res.status));
+      setEnVista(new File([await res.blob()], a.nombre));
+    } catch {
+      setError(`No se pudo abrir «${a.nombre}».`);
+    }
+  };
 
   useEffect(() => {
     let vigente = true;
@@ -79,18 +96,20 @@ export function AdjuntosTarea({ cardId, onCambio }: { cardId: string; onCambio: 
             width: 32, height: 32, borderRadius: 4, background: COLORS.activeBg, color: COLORS.primary, fontSize: 10, fontWeight: 600,
             display: 'flex', alignItems: 'center', justifyContent: 'center', textTransform: 'uppercase', flexShrink: 0,
           }}>{(a.nombre.split('.').pop() || '').slice(0, 4)}</span>
-          <a href={`/api/tasks/adjuntos/${a.id}`} download={a.nombre} title={`Descargar ${a.nombre}`}
-            style={{ flex: 1, minWidth: 0, color: COLORS.text, textDecoration: 'none' }}>
-            <div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.nombre}</div>
-            <div style={{ fontSize: 11, color: COLORS.secondary }}>{tamano(a.tamano)}</div>
-          </a>
-          <button type="button" aria-label={`Quitar ${a.nombre}`} title="Quitar archivo" onClick={() => borrar(a)}
+          <button type="button" onClick={() => abrir(a)} title={`Abrir ${a.nombre} (solo lectura)`}
+            style={{ flex: 1, minWidth: 0, color: COLORS.text, textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}>
+            <div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: COLORS.primary }}>{a.nombre}</div>
+            <div style={{ fontSize: 11, color: COLORS.secondary }}>{tamano(a.tamano)} · abrir en solo lectura</div>
+          </button>
+          <a href={`/api/tasks/adjuntos/${a.id}`} download={a.nombre} aria-label={`Descargar ${a.nombre}`} title="Descargar"
+            style={{ color: COLORS.secondary, textDecoration: 'none', fontSize: 15, padding: '0 4px' }}>⤓</a>
+          {puedeQuitar && <button type="button" aria-label={`Quitar ${a.nombre}`} title="Quitar archivo" onClick={() => borrar(a)}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: COLORS.secondary, fontSize: 16, padding: '0 4px' }}>
             &times;
-          </button>
+          </button>}
         </div>
       ))}
-      <button type="button" disabled={subiendo} onClick={() => entrada.current?.click()}
+      {puedeAgregar && <button type="button" disabled={subiendo} onClick={() => entrada.current?.click()}
         style={{
           display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none', padding: 0, fontSize: 14,
           fontFamily: 'inherit', color: COLORS.text, cursor: subiendo ? 'wait' : 'pointer',
@@ -99,9 +118,10 @@ export function AdjuntosTarea({ cardId, onCambio }: { cardId: string; onCambio: 
           <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
         </svg>
         {subiendo ? 'Subiendo…' : 'Agregar archivo'}
-      </button>
+      </button>}
       <input ref={entrada} type="file" multiple hidden onChange={e => subir(e.target.files)} />
       {error && <div role="alert" style={{ fontSize: 12, color: '#d13438' }}>{error}</div>}
+      {enVista && <VistaPreviaAdjuntoLocal archivo={enVista} subtitulo="Solo lectura" onClose={() => setEnVista(null)} />}
     </div>
   );
 }

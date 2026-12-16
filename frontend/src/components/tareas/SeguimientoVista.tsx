@@ -9,6 +9,7 @@ import { TableroKanban } from './TableroKanban';
 import { TareasArchivadas } from './TareasArchivadas';
 import { TareaDetalle } from './TareaDetalle';
 import { TarjetaTarea } from './TarjetaTarea';
+import { ResumenCumplimiento } from './ResumenCumplimiento';
 import type { Estado, Tarea } from './tipos';
 
 type Pestana = 'mis' | 'por-mi' | 'mi-dia';
@@ -85,6 +86,7 @@ export function SeguimientoVista({ yo, tareaInicial, ambito = 'para-mi', onTarea
     <div style={{ display: 'flex', flex: 1, height: '100%', overflow: 'hidden' }}>
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <h2 style={{ margin: 0, padding: '16px 24px 0', fontSize: 20, fontWeight: 600, color: '#323130' }}>{TITULO[ambito]}</h2>
+        {ambito === 'por-mi' && <ResumenCumplimiento recarga={tareas.filter(t => t.estado === 'completada').length} />}
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '8px 24px 0', borderBottom: '1px solid #edebe9', flexWrap: 'wrap' }}>
           {ambito === 'para-mi' && <>
             <button style={tab(pestana === 'mis')} onClick={() => setPestana('mis')}>Todas</button>

@@ -26,5 +26,6 @@ export const tareasApi = {
   rechazar: (id: string, motivo: string) => api.post<Tarea>(`${B}/${id}/rechazar`, { motivo }),
   comentarios: (id: string) => api.get<Comentario[]>(`${B}/${id}/comentarios`),
   comentar: (id: string, texto: string) => api.post<Comentario>(`${B}/${id}/comentarios`, { texto }),
+  nombres: () => api.get<Record<string, string>>(`${B}/nombres`),
   personas: (q: string) => api.get<Persona[]>(`${B}/personas?q=${encodeURIComponent(q)}`),
 };

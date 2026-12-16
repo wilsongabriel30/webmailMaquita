@@ -8,7 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.auth.dependencies import get_current_user, require_admin
-from app.tareas import archivo, desde_tarea
+from app.tareas import (
+    archivo,
+    conocimiento,
+    cumplimiento,
+    desde_tarea,
+    jornada,
+    personal_activo,
+)
 from app.tareas.esquemas import (
     CambioEstado,
     ComentarioNuevo,
@@ -80,6 +87,34 @@ async def personas(
     return [dict(r) for r in await svc.personas(_db(request), q)]
 
 
+@router.get("/cumplimiento")
+async def resumen_cumplimiento(
+    request: Request, dias: int = 30, user: str = Depends(get_current_user)
+):
+    """Por persona asignada: cuántas hizo ella, cuántas hizo otra persona (quien asignó) y cuántas faltan."""
+    return await cumplimiento.resumen(_db(request), user, dias)
+
+
+@router.get("/nombres")
+async def nombres(request: Request, user: str = Depends(get_current_user)):
+    """Correo → nombre real (del directorio de nómina) para mostrar quién asignó y a quién (16/12/2026)."""
+    db = _db(request)
+    # Para MOSTRAR nombres también sirven los buzones (tareas antiguas de quien ya salió); la nómina manda.
+    from app.tareas import directorio
+
+    nombres_ = {
+        b["email"]: b["nombre"] for b in await directorio.buzones(db) if b.get("nombre")
+    }
+    nombres_.update(
+        {
+            p["email"]: p["nombre"]
+            for p in await svc.personas(db, "", limite=100000)
+            if p.get("nombre")
+        }
+    )
+    return nombres_
+
+
 @router.get("/escalamiento")
 async def escalamiento_listar(request: Request, user: str = Depends(get_current_user)):
     return [dict(r) for r in await svc.escalamiento_listar(_db(request))]
@@ -99,12 +134,53 @@ async def escalamiento_borrar(
     await svc.escalamiento_borrar(_db(request), departamento)
 
 
+async def _con_conocimiento(request: Request, user: str, t, correos):
+    """Guarda «En conocimiento» de la tarea t, avisa a quienes se agregaron y devuelve la tarea al día."""
+    if not correos and not t.conocimiento:
+        return t
+    db = _db(request)
+    nuevos = await conocimiento.guardar(
+        db, t.id, correos, user, [*t.asignados, t.asignado_por]
+    )
+    await conocimiento.avisar(db, user, t, nuevos)
+    return a_salida(await svc.obtener(db, t.id, user, solo_ver=True))
+
+
+async def _agenda(
+    request: Request, user: str, tarea_id, duracion=None, replanificar=False
+):
+    """Guarda el tiempo estimado y deja el bloque de la agenda al día (también comparte con los supervisores)."""
+    db = _db(request)
+    if duracion is not None:
+        if not 15 <= int(duracion) <= 480:
+            raise ValueError("El tiempo estimado debe estar entre 15 minutos y 8 horas")
+        await db.execute(
+            "UPDATE task_cards SET duracion_min = $2 WHERE id = $1",
+            tarea_id,
+            int(duracion),
+        )
+    if replanificar:  # el jefe cambió el plazo: el bloque vuelve a terminar en el plazo
+        await db.execute(
+            "UPDATE task_cards SET inicio_plan = NULL WHERE id = $1", tarea_id
+        )
+    row = await svc.obtener(db, tarea_id, user, solo_ver=True)
+    if row["estado"] not in ("espera", "completada"):
+        await svc._calendario(db, _redis(request), row, row["created_by"])
+    return a_salida(row)
+
+
 @router.post("/asignar", response_model=TareaOut, status_code=201)
 async def asignar(
     d: TareaAsignar, request: Request, user: str = Depends(get_current_user)
 ):
     try:
-        return await svc.asignar(_db(request), _redis(request), user, d)
+        jornada.validar_plazo(d.plazo)
+        await personal_activo.validar(
+            svc, _db(request), user, [*d.asignados, *d.conocimiento]
+        )
+        t = await svc.asignar(_db(request), _redis(request), user, d)
+        t = await _con_conocimiento(request, user, t, d.conocimiento)
+        return await _agenda(request, user, t.id, d.duracion_min)
     except Exception as e:
         raise _http(e)
 
@@ -118,10 +194,15 @@ async def asignar_desde_tarea(
 ):
     """«Asignar tarea a:» de una tarea de lista: la misma tarea pasa a tener seguimiento (fase 2, 05/11/2026)."""
     try:
+        jornada.validar_plazo(d.plazo)
+        await personal_activo.validar(
+            svc, _db(request), user, [*d.asignados, *d.conocimiento]
+        )
         row = await desde_tarea.convertir(
             svc, _db(request), _redis(request), user, card_id, d
         )
-        return a_salida(row)
+        t = await _con_conocimiento(request, user, a_salida(row), d.conocimiento)
+        return await _agenda(request, user, t.id, d.duracion_min)
     except Exception as e:
         raise _http(e)
 
@@ -154,7 +235,7 @@ async def obtener(
     tarea_id: uuid.UUID, request: Request, user: str = Depends(get_current_user)
 ):
     try:
-        return a_salida(await svc.obtener(_db(request), tarea_id, user))
+        return a_salida(await svc.obtener(_db(request), tarea_id, user, solo_ver=True))
     except Exception as e:
         raise _http(e)
 
@@ -167,7 +248,21 @@ async def editar(
     user: str = Depends(get_current_user),
 ):
     try:
-        return await svc.editar(_db(request), _redis(request), user, tarea_id, d)
+        jornada.validar_plazo(d.plazo)
+        # Solo se revisa a quien se AGREGA: quien ya estaba y luego salió no bloquea editar la tarea.
+        actual = await svc.obtener(_db(request), tarea_id, user, solo_ver=True)
+        nuevos = set(d.asignados or []) - set(actual["asignados"] or [])
+        nuevos |= set(d.conocimiento or []) - set(conocimiento.de_fila(actual))
+        await personal_activo.validar(svc, _db(request), user, nuevos)
+        t = await svc.editar(_db(request), _redis(request), user, tarea_id, d)
+        if d.conocimiento is not None:
+            t = await _con_conocimiento(request, user, t, d.conocimiento)
+        cambio_plazo = d.quitar_plazo or (
+            d.plazo is not None and d.plazo != actual["due_date"]
+        )
+        return await _agenda(
+            request, user, tarea_id, d.duracion_min, replanificar=cambio_plazo
+        )
     except Exception as e:
         raise _http(e)
 

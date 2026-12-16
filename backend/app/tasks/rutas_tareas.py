@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app.auth.dependencies import get_current_user
-from app.tasks import acceso, adjuntos, mover, vistas
+from app.tasks import acceso, adjuntos, mover, pasos_asignada, vistas
 from app.tasks.adjuntos import Adjunto
 from app.tasks.schemas import CardOut
 
@@ -68,7 +68,8 @@ async def ver_adjuntos(
     card_id: uuid.UUID, request: Request, user: str = Depends(get_current_user)
 ):
     db = _db(request)
-    await _tarea_visible(db, card_id, user)
+    # Tareas asignadas: también las ven quien asignó y quien recibió (16/12/2026).
+    await pasos_asignada.exigir(db, card_id, user, "ver")
     return await adjuntos.de_tarea(db, card_id)
 
 
@@ -80,7 +81,7 @@ async def subir_adjunto(
     user: str = Depends(get_current_user),
 ):
     db = _db(request)
-    await _tarea_visible(db, card_id, user)
+    await pasos_asignada.exigir(db, card_id, user, "crear")
     contenido = await archivo.read(adjuntos.MAX_TAMANO + 1)
     try:
         return await adjuntos.guardar(
@@ -90,10 +91,12 @@ async def subir_adjunto(
         raise HTTPException(status_code=e.status, detail=e.detalle)
 
 
-async def _adjunto_visible(db, adjunto_id, user: str):
+async def _adjunto_visible(db, adjunto_id, user: str, accion: str = "ver"):
     row = await adjuntos.uno(db, adjunto_id)
-    if row is None or not await acceso.puede_ver_tarea(db, row["card_id"], user):
+    if row is None:
         raise HTTPException(status_code=404, detail="Archivo no encontrado")
+    # Lista propia o tarea asignada (quien recibió la ve y descarga; solo quien asignó la quita).
+    await pasos_asignada.exigir(db, row["card_id"], user, accion)
     return row
 
 
@@ -119,5 +122,5 @@ async def borrar_adjunto(
     adjunto_id: uuid.UUID, request: Request, user: str = Depends(get_current_user)
 ):
     db = _db(request)
-    row = await _adjunto_visible(db, adjunto_id, user)
+    row = await _adjunto_visible(db, adjunto_id, user, "borrar")
     await adjuntos.borrar(db, row)

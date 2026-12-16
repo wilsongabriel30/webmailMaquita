@@ -10,7 +10,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.core.sanitize import sanitize_html, strip_html
-from app.tareas import archivo, avisos
+from app.tareas import archivo, avisos, conocimiento
+from app.tareas.agenda import (  # bloques en la «Agenda de tareas» (16/12/2026)
+    remove_task_from_calendar,
+    sync_task_to_calendar,
+)
 from app.tareas.esquemas import (
     ESTADOS,
     PRIORIDADES,
@@ -21,16 +25,16 @@ from app.tareas.esquemas import (
 )
 from app.tasks.schemas import CardCreate
 from app.tasks.service import task_service
-from app.tasks.task_calendar_sync import (
-    remove_task_from_calendar,
-    sync_task_to_calendar,
-)
 
 MENCION = re.compile(r"@([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})")
 EC = timezone(timedelta(hours=-5))
 
-SELECT = """
+SELECT = (
+    """
 SELECT c.*, COALESCE(a.asignados, '{}') AS asignados,
+       """
+    + conocimiento.COLUMNA
+    + """,
        (SELECT count(*) FROM task_steps s WHERE s.card_id = c.id) AS st_total,
        (SELECT count(*) FROM task_steps s WHERE s.card_id = c.id AND s.completed) AS st_hechas,
        (SELECT count(*) FROM task_comentarios k WHERE k.card_id = c.id) AS n_com,
@@ -39,6 +43,7 @@ FROM task_cards c
 LEFT JOIN (SELECT card_id, array_agg(email ORDER BY asignado_en) AS asignados FROM task_asignados GROUP BY card_id) a
        ON a.card_id = c.id
 """
+)
 
 
 def _semaforo(row) -> str:
@@ -80,6 +85,9 @@ def a_salida(row) -> TareaOut:
         titulo=row["title"],
         descripcion=row["description"],
         asignados=list(row["asignados"] or []),
+        conocimiento=conocimiento.de_fila(row),
+        duracion_min=row["duracion_min"] if "duracion_min" in row.keys() else None,
+        inicio_plan=row["inicio_plan"] if "inicio_plan" in row.keys() else None,
         asignado_por=row["created_by"],
         creada_por=_creada_por(row),
         plazo=row["due_date"],
@@ -137,12 +145,14 @@ def _filtro_tablero(incluir_completadas: bool, archivadas: bool) -> tuple[str, s
 
 class ServicioTareas:
     # ---------- lectura ----------
-    async def obtener(self, db, tarea_id, user):
+    async def obtener(self, db, tarea_id, user, solo_ver=False):
         row = await db.fetchrow(SELECT + " WHERE c.id = $1 AND c.asignada", tarea_id)
         if not row:
             raise LookupError("Tarea no encontrada")
+        # «En conocimiento» solo ve y comenta (solo_ver); no completa, no cambia el estado ni edita (16/12/2026).
+        lectores = conocimiento.de_fila(row) if solo_ver else []
         if (
-            user not in (row["created_by"], *(row["asignados"] or []))
+            user not in (row["created_by"], *(row["asignados"] or []), *lectores)
             and user != row["escalar_a"]
         ):
             raise PermissionError("No participas en esta tarea")
@@ -163,7 +173,8 @@ class ServicioTareas:
     ):
         cond, orden = _filtro_tablero(incluir_completadas, archivadas)
         rows = await db.fetch(
-            SELECT + f""" WHERE c.asignada AND c.created_by = $1 {cond}
+            SELECT
+            + f""" WHERE c.asignada AND (c.created_by = $1 OR {conocimiento.ES_DE}) {cond}
                               ORDER BY {orden}""",
             user,
         )
@@ -283,11 +294,23 @@ class ServicioTareas:
             s("due_date", None)
             s("aviso_24h_en", None)
             s("aviso_vencida_en", None)
+            sets.append(
+                "estado = CASE WHEN estado = 'vencida' THEN 'pendiente' ELSE estado END"
+            )
         elif d.plazo is not None:
             s("due_date", d.plazo)
             s("aviso_24h_en", None)
             s("aviso_vencida_en", None)
             s("escalado_en", None)
+            # Un plazo nuevo en el futuro quita la marca «vencida» que dejó el vigilante de plazos;
+            # si no, la tarea seguía en la columna «Vencidas» aunque ya no lo estuviera (16/12/2026).
+            plazo_nuevo = (
+                d.plazo if d.plazo.tzinfo else d.plazo.replace(tzinfo=timezone.utc)
+            )
+            if plazo_nuevo > datetime.now(timezone.utc):
+                sets.append(
+                    "estado = CASE WHEN estado = 'vencida' THEN 'pendiente' ELSE estado END"
+                )
         if d.prioridad in PRIORIDADES:
             s("priority", d.prioridad)
         if d.etiquetas is not None:
@@ -565,7 +588,7 @@ class ServicioTareas:
 
     # ---------- comentarios ----------
     async def comentar(self, db, user, tarea_id, texto):
-        row = await self.obtener(db, tarea_id, user)
+        row = await self.obtener(db, tarea_id, user, solo_ver=True)
         texto = strip_html(texto or "").strip()[:2000]
         if not texto:
             raise ValueError("Comentario vacío")
@@ -592,7 +615,7 @@ class ServicioTareas:
         return c
 
     async def comentarios(self, db, user, tarea_id):
-        await self.obtener(db, tarea_id, user)
+        await self.obtener(db, tarea_id, user, solo_ver=True)
         return await db.fetch(
             "SELECT * FROM task_comentarios WHERE card_id = $1 ORDER BY creado_en",
             tarea_id,
@@ -631,25 +654,22 @@ class ServicioTareas:
 
         import asyncpg
 
-        from app.tareas import directorio
+        from app.tareas import directorio, personal_activo
 
         ahora = time.time()
         if not hasattr(self, "_nom_cache") or ahora - self._nom_cache[0] > 60:
             try:
                 con = await asyncpg.connect(_nomina_dsn(), timeout=5)
                 try:
-                    filas = await con.fetch("""
-                        SELECT lower(trim(t.email_institucional)) AS email, initcap(t.nombres||' '||t.apellidos) AS nombre,
-                               COALESCE(c.nombre,'') AS cargo, COALESCE(d.nombre,'') AS departamento
-                        FROM trabajadores t LEFT JOIN cargos c ON c.id = t.cargo_id LEFT JOIN departamentos_empresa d ON d.id = t.departamento_id
-                        WHERE t.es_version_actual AND lower(COALESCE(t.estado,'')) = 'activo' AND t.email_institucional ILIKE '%@%'
-                        ORDER BY nombre""")
+                    filas = await con.fetch(
+                        personal_activo.SQL
+                    )  # solo personal activo (16/12/2026)
                 finally:
                     await con.close()
                 self._nom_cache = (
                     ahora,
                     directorio.unir(
-                        [dict(f) for f in filas], await directorio.buzones(db)
+                        personal_activo.resolver([dict(f) for f in filas]), []
                     ),
                 )
             except Exception as e:
@@ -664,7 +684,7 @@ class ServicioTareas:
                 self._nom_cache = (
                     ahora - 50,
                     directorio.unir(
-                        [dict(f) for f in filas], await directorio.buzones(db)
+                        personal_activo.resolver([dict(f) for f in filas]), []
                     ),
                 )  # reintenta pronto
         import unicodedata

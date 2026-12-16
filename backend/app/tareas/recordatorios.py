@@ -84,8 +84,10 @@ async def main():
             )
             if _propia(r):
                 continue
+            from app.tareas import conocimiento as _conoc
+
             await avisos.emitir(
-                [r["created_by"]],
+                [r["created_by"], *await _conoc.de_tarea(db, r["id"])],
                 "Tarea vencida sin completar",
                 f'{r["title"]} — asignada a {", ".join(avisos.nombre(a) for a in asignados)}',
                 avisos.url_tarea(r["id"]),

@@ -39,7 +39,15 @@ async def papel(db, card_id, user: str) -> str:
         return ""
     if fila["created_by"] == user:
         return "dueno"
-    return "asignado" if user in (fila["asignados"] or []) else ""
+    if user in (fila["asignados"] or []):
+        return "asignado"
+    # En conocimiento (16/12/2026): solo ve subtareas y archivos.
+    en_conoc = await db.fetchval(
+        "SELECT 1 FROM task_conocimiento WHERE card_id = $1 AND email = $2",
+        card_id,
+        user,
+    )
+    return "conocimiento" if en_conoc else ""
 
 
 async def exigir(db, card_id, user: str, accion: str) -> str:
@@ -47,6 +55,10 @@ async def exigir(db, card_id, user: str, accion: str) -> str:
     quien = await papel(db, card_id, user)
     if not quien:
         raise HTTPException(403, "No tiene acceso a esta tarea")
+    if quien == "conocimiento" and accion != "ver":
+        raise HTTPException(
+            403, "Estás en conocimiento de esta tarea: puedes verla y comentarla"
+        )
     if quien == "asignado" and accion in SOLO_QUIEN_ASIGNO:
         raise HTTPException(
             403, "Solo quien asignó la tarea puede cambiar o borrar sus subtareas"

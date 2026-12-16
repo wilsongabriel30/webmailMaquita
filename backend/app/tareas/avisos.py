@@ -58,6 +58,7 @@ SIEMPRE_CORREO = frozenset(
         "escalada",
         "asignado_salio",
         "alerta",  # alerta de quien asignó (alertas.py, 27/11/2026)
+        "conocimiento",  # te pusieron en conocimiento de una tarea (16/12/2026)
     }
 )
 

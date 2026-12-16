@@ -31,9 +31,11 @@ function tipoVistaPrevia(nombre: string, mime: string): Tipo {
 interface Props {
   archivo: File;
   onClose: () => void;
+  /** Texto bajo el nombre; por defecto el de redactar (16/12/2026: las tareas dicen «Solo lectura»). */
+  subtitulo?: string;
 }
 
-export function VistaPreviaAdjuntoLocal({ archivo, onClose }: Props) {
+export function VistaPreviaAdjuntoLocal({ archivo, onClose, subtitulo = 'Vista previa antes de enviar' }: Props) {
   const tipo = tipoVistaPrevia(archivo.name, archivo.type || '');
   const [url, setUrl] = useState('');
   const [texto, setTexto] = useState('');
@@ -130,7 +132,7 @@ export function VistaPreviaAdjuntoLocal({ archivo, onClose }: Props) {
         <div className="flex items-center justify-between px-4 py-3 border-b border-[#edebe9] dark:border-[#444] gap-3">
           <div className="min-w-0">
             <p className="text-[14px] font-medium text-[#323130] dark:text-[#e0e0e0] truncate">{archivo.name}</p>
-            <p className="text-[12px] text-[#605e5c] dark:text-[#999]">Vista previa antes de enviar · {tamano}</p>
+            <p className="text-[12px] text-[#605e5c] dark:text-[#999]">{subtitulo} · {tamano}</p>
           </div>
           <button onClick={onClose} aria-label="Cerrar la vista previa" title="Cerrar (Esc)"
             className="p-1.5 hover:bg-[#f3f2f1] dark:hover:bg-[#383838] rounded text-[#605e5c] dark:text-[#aaa] shrink-0">

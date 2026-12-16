@@ -132,8 +132,14 @@ async def update_event(
     user: str = Depends(get_current_user),
 ):
     db = _db(request)
+    from app.tareas import agenda as agenda_tareas
+
+    await agenda_tareas.antes_de_mover(
+        db, event_id, data.dtend
+    )  # bloque de una tarea (16/12/2026)
     try:
         ev = await calendar_service.update_event(db, user, event_id, data)
+        await agenda_tareas.tras_mover(db, user, ev)
         await puente_meet.tras_actualizar(ev, request)
         return await calendar_service.get_event(
             db, user, event_id
@@ -150,8 +156,14 @@ async def move_event(
     user: str = Depends(get_current_user),
 ):
     db = _db(request)
+    from app.tareas import agenda as agenda_tareas
+
+    await agenda_tareas.antes_de_mover(
+        db, event_id, data.dtend
+    )  # bloque de una tarea (16/12/2026)
     try:
         ev = await calendar_service.move_event(db, user, event_id, data)
+        await agenda_tareas.tras_mover(db, user, ev)
         # Arrastrar el evento también mueve la reunión de Meet Maquita vinculada.
         await puente_meet.tras_actualizar(ev, request)
         return ev
