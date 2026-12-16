@@ -24,6 +24,11 @@ from interfaces.api.chat_base import bp_chat, obtener_servicio_chat, obtener_usu
 # Registrar las rutas de cada módulo (el orden es el del archivo original)
 import interfaces.api.chat_conversaciones  # noqa: F401,E402
 import interfaces.api.chat_mensajes  # noqa: F401,E402
+import interfaces.api.chat_respuesta_rapida  # noqa: F401,E402  (T-95: respuesta rápida desde la notificación)
+import interfaces.api.chat_archivos_lista  # noqa: F401,E402  (T-101: lista de archivos por conversación y general)
+import interfaces.api.archivos_mismo_nombre  # noqa: F401,E402  (T-101: aviso de archivo con el mismo nombre)
+import interfaces.api.contadores_app  # noqa: F401,E402  (T-101: contadores de no leídos y llamadas perdidas)
+import interfaces.api.preferencias_app  # noqa: F401,E402  (T-101: preferencias por persona: tono, volumen, tema)
 import interfaces.api.chat_adjuntos  # noqa: F401,E402
 import interfaces.api.chat_reacciones  # noqa: F401,E402
 import interfaces.api.chat_participantes  # noqa: F401,E402
@@ -38,6 +43,30 @@ import interfaces.api.llamadas_seccion_api  # noqa: F401,E402  (T-46: sección L
 import interfaces.api.chat_grabaciones  # noqa: F401,E402
 import interfaces.api.chat_archivar_admin  # noqa: F401,E402
 import interfaces.api.chat_buscar  # noqa: F401,E402
+import interfaces.api.chat_novedades  # noqa: F401,E402  (Punto 2: novedades solo lectura + marcar entregado, app Android)
+import interfaces.api.chat_estados  # noqa: F401,E402  (estados/historias, 13/11/2026)
+import interfaces.api.chat_temporales_rutas  # noqa: F401,E402  (mensajes temporales que se borran solos, 13/11/2026)
+import interfaces.api.avisos_app  # noqa: F401,E402  (canal de avisos propio del chat: alta/baja del teléfono, 17/11/2026)
+import interfaces.api.llamadas_app  # noqa: F401,E402  (llamadas: estado/aceptar/rechazar por REST, 13/11/2026)
+import interfaces.api.silenciar_rutas  # noqa: F401,E402  (silenciar conversación 8h/1semana/siempre, 13/11/2026)
+import interfaces.api.mensajes_ocultos  # noqa: F401,E402  (eliminar para mí, 13/11/2026)
+import interfaces.api.nombre_mostrar_rutas  # noqa: F401,E402  (nombre para mostrar, 13/11/2026)
+# Asegurar (idempotente) las tablas de estados al arrancar; si fallara, el resto del chat sigue.
+try:
+    from interfaces.api.chat_estados import asegurar_tablas as _asegurar_estados
+    _asegurar_estados()
+except Exception as _e_est:
+    print(f"[estados] no se pudieron asegurar las tablas al arrancar: {_e_est}")
+try:
+    from interfaces.api.mensajes_ocultos import asegurar_tabla as _asegurar_ocultos
+    _asegurar_ocultos()
+except Exception as _e_oc:
+    print(f"[ocultos] no se pudo asegurar la tabla al arrancar: {_e_oc}")
+try:
+    from interfaces.api.nombre_mostrar import asegurar_tabla as _asegurar_nombre
+    _asegurar_nombre()
+except Exception as _e_nm:
+    print(f"[nombre-mostrar] no se pudo asegurar la tabla al arrancar: {_e_nm}")
 from interfaces.api.chat_llamadas import _livekit_jwt, _turn_ice_servers  # noqa: F401,E402  (los usan otros módulos)
 from interfaces.api.chat_grabaciones import _egress_twirp, _usuario_en_sala  # noqa: F401,E402
 from interfaces.api.chat_reenvio_fijados import _conv_de_mensaje  # noqa: F401,E402

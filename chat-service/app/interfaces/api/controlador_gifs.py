@@ -27,6 +27,7 @@ bp_gifs = Blueprint('gifs_chat', __name__, url_prefix='/api/chat/gifs')
 _BASE = os.path.dirname(os.path.abspath(__file__))
 DIR_GIFS = os.path.normpath(os.path.join(_BASE, '..', 'web', 'estaticos', 'gifs'))
 URL_GIFS = '/static/gifs'
+DIR_MINI = os.path.join(DIR_GIFS, 'mini')
 TAM_MAX = 8 * 1024 * 1024  # 8 MB por GIF
 EXT_PERMITIDAS = {'.gif', '.webp'}
 MAGIC = (b'GIF87a', b'GIF89a', b'RIFF')  # RIFF....WEBP
@@ -65,10 +66,19 @@ def _normalizar_etiquetas(texto):
     return ' '.join(sorted({p.strip() for p in partes if p.strip()}))
 
 
+def _ruta_mini(archivo):
+    return archivo.rsplit('.', 1)[0] + '.webp'
+
+
 def _a_dict(fila):
+    archivo = fila['archivo']
+    url = f"{URL_GIFS}/{archivo}"
+    mini = _ruta_mini(archivo)
+    url_mini = f"{URL_GIFS}/mini/{mini}" if os.path.exists(os.path.join(DIR_MINI, mini)) else url
     return {
         'id': fila['id'],
-        'url': f"{URL_GIFS}/{fila['archivo']}",
+        'url': url,
+        'url_mini': url_mini,
         'titulo': fila['titulo'],
         'etiquetas': fila['etiquetas'].split(),
         'usos': fila['usos'],

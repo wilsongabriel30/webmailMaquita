@@ -41,17 +41,18 @@
             min-height: 0;
             overflow-y: auto;
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            grid-auto-rows: 1fr;
             gap: 10px;
             padding: 12px;
-            align-content: start;
+            align-content: stretch;
         }
         .tile {
             position: relative;
             background: #1c1e21;
             border-radius: 12px;
             overflow: hidden;
-            aspect-ratio: 4 / 3;
+            min-height: 140px;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -96,6 +97,56 @@
             background: #000;
         }
         .tile.pantalla video { object-fit: contain; }
+        /* Compartir pantalla (13/11/2026): el video toma el ASPECTO REAL de lo compartido
+           (--ar, lo pone el JS desde videoWidth/Height). Asi object-fit:contain lo llena SIN
+           franjas negras dentro del contenido, y la pantalla crece para aprovechar el alto. */
+        .vc-grid.modo-presentacion { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; }
+        .vc-grid.modo-presentacion .tile { aspect-ratio: auto; min-height: 0; }
+        .vc-grid.modo-presentacion .tile.pantalla {
+            flex: 1 1 100%; min-height: 0; height: auto; background: transparent;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .vc-grid.modo-presentacion .tile.pantalla video {
+            width: auto; height: auto; max-width: 100%; max-height: 74vh;
+            aspect-ratio: var(--ar, 16 / 9); object-fit: contain;
+            background: #000; border-radius: 12px;
+        }
+        .vc-grid.modo-presentacion .tile:not(.pantalla) { flex: 0 0 160px; height: 110px; }
+        /* Pop-out de pantalla (13/11/2026): ventana secundaria que SOLO muestra lo compartido.
+           Lee el MediaStream de la ventana principal por window.opener (mismo origen): sin 2a
+           conexion LiveKit, sin micro, sin reinicio de backend. */
+        body.modo-popout { background:#000; overflow:hidden; }
+        body.modo-popout .vc-header, body.modo-popout .vc-controls, body.modo-popout .vc-estado, body.modo-popout #grid { display:none !important; }
+        .popout-cont { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#000; }
+        .popout-cont video { max-width:100%; max-height:100%; width:auto; height:auto; object-fit:contain; background:#000; }
+        .popout-msg { position:fixed; color:#bbb; font-size:1rem; text-align:center; padding:0 24px; }
+        .vc-grid.pantalla-en-popout .tile.pantalla { display:none !important; }
+        /* Elegir micrófono, altavoz y cámara en caliente (como Teams) */
+        .flecha-dispositivos {
+            width: 22px; height: 34px; margin-left: -6px; margin-right: 6px;
+            border: none; border-radius: 0 17px 17px 0; cursor: pointer;
+            background: rgba(255,255,255,.14); color: #fff; font-size: 10px;
+        }
+        .flecha-dispositivos:hover { background: rgba(255,255,255,.26); }
+        .menu-dispositivos {
+            position: fixed; z-index: 1000; min-width: 240px; max-width: 340px;
+            background: #201f1e; color: #fff; border: 1px solid #3b3a39;
+            border-radius: 8px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.45);
+        }
+        .md-opcion {
+            display: block; width: 100%; text-align: left; padding: 8px 10px;
+            background: none; border: none; color: #fff; font-size: 13px;
+            border-radius: 6px; cursor: pointer;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .md-opcion:hover { background: rgba(255,255,255,.12); }
+        .md-elegida { background: rgba(16,124,16,.25); font-weight: 600; }
+        .md-elegida::before { content: '\2713 '; }
+        .md-vacio { padding: 10px; font-size: 12px; color: #a19f9d; }
+        .md-prueba { border-top: 1px solid #3b3a39; margin-top: 6px; padding: 8px 10px; }
+        .md-prueba-texto { font-size: 11px; color: #a19f9d; margin-bottom: 6px; }
+        .md-barra { height: 6px; background: #3b3a39; border-radius: 3px; overflow: hidden; }
+        .md-barra-nivel { height: 100%; width: 0%; background: #107c10; transition: width .08s linear; }
         .vc-controls {
             display: flex;
             justify-content: center;
@@ -143,6 +194,26 @@
             box-shadow: 0 2px 10px rgba(0,0,0,.4); display: none;
         }
     </style>
+    <!-- T-101: aspecto Fluent 2 de la ventana de conferencia. Vista previa: mismas condiciones que el chat
+         (cuentas de revisión o tema «fluent» elegido en este equipo). Solo estilo: no cambia la conferencia. -->
+    <script>
+    (function () {
+      var previa = {{ 'true' if (session.get('usuario_id')|string) in ['14', '187'] else 'false' }}, tema = null;
+      try { tema = localStorage.getItem('mq_chat_tema'); } catch (e) {}
+      if (tema === 'clasico') return;   // 12/11/2026: el tema nuevo es el de todos
+      // Sigue el tema del chat: claro por defecto; oscuro solo con el tema oscuro (o el del sistema en «auto»).
+      var raiz = document.documentElement;
+      raiz.classList.add('mq-fluent');
+      if (tema === 'fluent-oscuro' || (tema === 'fluent-auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) raiz.classList.add('mq-fluent-oscuro');
+      ['chat-fluent-tokens', 'chat-fluent-llamada', 'chat-fluent-conferencia', 'chat-fluent-iconos'].forEach(function (hoja) {
+        document.write('<link rel="stylesheet" href="/static/css/' + hoja + '.css?v=20261111-t101t">');
+      });
+    })();
+    </script>
+    <link rel="stylesheet" href="/static/css/chat-conferencia-hablando.css?v=20261111-t101t">
+    <link rel="stylesheet" href="/static/css/chat-conferencia-foco.css?v=20261112-t111">
+    <link rel="stylesheet" href="/static/css/chat-conferencia-micro.css?v=20261111-t101t">
+    <link rel="stylesheet" href="/static/css/chat-conferencia-agregar.css?v=20261112a">
 </head>
 <body>
     <div class="media-unlock" id="mediaUnlock" onclick="desbloquearMedia()">
@@ -164,8 +235,10 @@
     <div class="vc-controls">
         <button id="btnMute" onclick="toggleMute()" title="Silenciar"><i class="fas fa-microphone"></i></button>
         <button id="btnCam" class="active" onclick="toggleCam()" title="Encender cámara"><i class="fas fa-video-slash"></i></button>
-        <button id="btnShare" class="btn-share" onclick="toggleShare()" title="Compartir pantalla"><i class="fas fa-desktop"></i></button>
+        <button id="btnShare" class="btn-share" onclick="toggleShare()" title="Compartir pantalla (con sonido)"><i class="fas fa-desktop"></i></button>
+        <button id="btnPopout" onclick="abrirPopoutPantalla()" title="Abrir la pantalla compartida en otra ventana" style="display:none;"><i class="fas fa-external-link-alt"></i></button>
         <button id="btnRec" class="btn-rec" onclick="toggleGrabacion()" title="Grabar conferencia" style="display:none;"><i class="fas fa-circle"></i></button>
+        <button id="btnAgregar" onclick="agregarAConferencia()" title="Agregar participante"><i class="fas fa-user-plus"></i></button>
         <button class="btn-salir" onclick="salir()" title="Salir de la conferencia"><i class="fas fa-phone-slash"></i></button>
     </div>
 
@@ -195,7 +268,15 @@
                     return;
                 }
             } catch (e) {}
-            window.close();
+            try { window.close(); } catch (e) {}
+            // Si window.close() no cierra (la vista se abrio como ruta dentro de la app de escritorio,
+            // no como ventana emergente), salimos volviendo al chat: nunca dejar atrapado al usuario.
+            setTimeout(function () {
+                if (!window.closed) {
+                    var emb = document.documentElement.classList.contains('chat-embed') ? '?embed=1' : '';
+                    try { location.replace('/chat/' + emb); } catch (e) { location.href = '/chat/'; }
+                }
+            }, 500);
         }
 
         // Desbloqueo de autoplay (Firefox/Safari): reproduce todos los medios tras un gesto
@@ -266,6 +347,20 @@
                 <video autoplay playsinline ${id.startsWith('tile_local') ? 'muted' : ''}></video>
                 <div class="tile-nombre">${esPantalla ? '🖥️ ' : ''}${nombre}</div>
             `;
+            if (esPantalla) {
+                // El tile toma el aspecto REAL de la pantalla compartida: adios franjas negras.
+                const _v = tile.querySelector('video');
+                const _ajustarAspecto = function () {
+                    if (_v.videoWidth && _v.videoHeight) tile.style.setProperty('--ar', _v.videoWidth + ' / ' + _v.videoHeight);
+                };
+                _v.addEventListener('loadedmetadata', _ajustarAspecto);
+                _v.addEventListener('resize', _ajustarAspecto);
+            }
+            // Altavoz elegido: aplicarlo tambien a los tiles que se crean despues.
+            try {
+                var _r = JSON.parse(localStorage.getItem('maquita.llamada.dispositivos') || '{}');
+                if (_r.audiooutput) { var _vv = tile.querySelector('video'); if (_vv && _vv.setSinkId) _vv.setSinkId(_r.audiooutput).catch(function () {}); }
+            } catch (e) {}
             const grid = document.getElementById('grid');
             // Las pantallas compartidas van primero
             if (esPantalla && grid.firstChild) grid.insertBefore(tile, grid.firstChild);
@@ -281,15 +376,41 @@
         function actualizarContador() {
             const n = document.querySelectorAll('.tile:not(.pantalla)').length;
             document.getElementById('contadorParticipantes').textContent = n + ' participante' + (n === 1 ? '' : 's');
+            ajustarGrid();
         }
+        // Reparte los mosaicos para que LLENEN la ventana (adaptado al numero de participantes y al tamano).
+        function ajustarGrid() {
+            const grid = document.getElementById('grid');
+            if (!grid) return;
+            var hayPantalla = !!grid.querySelector('.tile.pantalla');
+            var btnPo = document.getElementById('btnPopout');
+            if (btnPo) btnPo.style.display = (hayPantalla && !est.popoutAbierto) ? '' : 'none';
+            if (hayPantalla && !grid.classList.contains('pantalla-en-popout')) {   // compartiendo pantalla: manda el CSS de presentacion
+                grid.classList.add('modo-presentacion');
+                grid.style.gridTemplateColumns = '';
+                return;
+            }
+            grid.classList.remove('modo-presentacion');
+            const n = grid.querySelectorAll('.tile').length || 1;
+            const ancho = grid.clientWidth || window.innerWidth || 800;
+            const maxPorAncho = Math.max(1, Math.floor(ancho / 220));
+            let cols = Math.min(Math.ceil(Math.sqrt(n)), maxPorAncho);
+            if (n <= 1) cols = 1; else if (n === 2) cols = Math.min(2, maxPorAncho);
+            grid.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0, 1fr))';
+        }
+        window.addEventListener('resize', ajustarGrid);
 
         // ===== Conexión =====
         async function conectar() {
             try {
-                est.localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                est.localStream = await obtenerMicrofono();
             } catch (e) {
-                setEstado('No se pudo acceder al micrófono. Revisa los permisos y recarga.');
-                return;
+                // 05/11/2026: sin micrófono ya NO se queda fuera: entra a escuchar y ver, y el aviso
+                // dice el motivo real (antes el mismo texto para todo y no dejaba entrar).
+                console.warn('Micrófono no disponible:', e && e.name, e);
+                est.sinMic = true;
+                est.motivoMic = describirErrorMic(e) + (e && e.message ? ' [' + e.message + ']' : '');
+                est.localStream = new MediaStream();
             }
 
             // Mi tile (sin video hasta encender cámara)
@@ -300,8 +421,18 @@
                 const data = await resp.json();
                 if (!resp.ok || !data.exito) throw new Error(data.error || 'token');
 
-                const room = new LivekitClient.Room({ adaptiveStream: true, dynacast: true });
+                const room = new LivekitClient.Room({ adaptiveStream: { pixelDensity: 'screen' }, dynacast: true });
                 est.room = room;
+
+                // T-77 (05/11/2026): número de participantes para la app de escritorio (telemetría
+                // conferencia_pantalla / conferencia_recursos). Cuenta a todos, incluida esta persona.
+                window.__maquitaConferencia = { participantes: 0, maximo: 0 };
+                function contarParticipantes() {
+                    const n = est.room && est.room.state === 'connected' ? est.room.remoteParticipants.size + 1 : 0;
+                    const c = window.__maquitaConferencia;
+                    c.participantes = n;
+                    if (n > c.maximo) c.maximo = n;
+                }
 
                 // T-26: si te quedas solo en la llamada, la ventana se cierra sola.
                 // Si alguien vuelve antes de los 5 s, se cancela el cierre.
@@ -323,10 +454,12 @@
                     crearTile('tile_' + p.identity, p.name || ('Usuario ' + p.identity), false);
                     iniciarTimer();
                     if (est.temporizadorVacia) { clearTimeout(est.temporizadorVacia); est.temporizadorVacia = null; }
+                    contarParticipantes();
                 });
                 room.on(LivekitClient.RoomEvent.ParticipantDisconnected, (p) => {
                     quitarTile('tile_' + p.identity);
                     quitarTile('tile_' + p.identity + '_screen');
+                    contarParticipantes();
                     cierreSiVacia();
                 });
                 room.on(LivekitClient.RoomEvent.TrackSubscribed, (track, pub, p) => {
@@ -372,12 +505,14 @@
                     }
                 });
                 room.on(LivekitClient.RoomEvent.Disconnected, () => {
+                    contarParticipantes();
                     if (!est.finalizada) salir(true);
                 });
 
                 await room.connect(data.url, data.token);
-                // T-15: entrar con camara cuando la llamada grupal se inicio como videollamada
-                if (Q.get('video') === '1') {
+                contarParticipantes();
+                // T-15: entrar con camara cuando la llamada grupal se inicio como videollamada (no en la conferencia grande)
+                if (Q.get('video') === '1' && Q.get('grande') !== '1') {
                     setTimeout(function () { try { toggleCam(); } catch (e) {} }, 400);
                 }
 
@@ -386,12 +521,18 @@
                     await room.localParticipant.publishTrack(t);
                 }
 
+                // Conferencia grande (15/12/2026): quien entra desde el aviso «Unirse» entra silenciado
+                if (Q.get('grande') === '1' && !est.muted && est.localStream) toggleMute();
+
                 // Participantes que ya estaban en la sala
                 room.remoteParticipants.forEach((p) => {
                     crearTile('tile_' + p.identity, p.name || ('Usuario ' + p.identity), false);
                 });
 
                 setEstado(null);
+                setTimeout(ponerSelectoresDeDispositivos, 800);
+                if (est.sinMic) avisoSinMic();
+                else if (est.micAlterno) setEstadoTemporal('Usando el micrófono: ' + est.micAlterno);
                 iniciarTimer();
                 actualizarContador();
                 if (ROLE === 'host') document.getElementById('btnRec').style.display = '';
@@ -406,11 +547,76 @@
             }
         }
 
+        // ===== Micrófono que falta o no deja usarse (05/11/2026) =====
+        // Windows puede tener como predeterminado un micrófono virtual u ocupado
+        // (NotReadableError) mientras el físico funciona: se prueba cada uno.
+        async function obtenerMicrofono() {
+            let primerError = null;
+            try {
+                return await navigator.mediaDevices.getUserMedia({ audio: true });
+            } catch (e) {
+                primerError = e;
+                console.warn('Micrófono predeterminado falló:', e && e.name, e && e.message);
+                if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
+            }
+            let lista = [];
+            try {
+                lista = (await navigator.mediaDevices.enumerateDevices())
+                    .filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+            } catch (e) {}
+            for (const d of lista) {
+                try {
+                    const f = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId } } });
+                    console.warn('Micrófono alternativo en uso:', d.label || d.deviceId);
+                    est.micAlterno = d.label || 'otro micrófono';
+                    return f;
+                } catch (e2) {
+                    console.warn('Micrófono', d.label || d.deviceId, 'falló:', e2 && e2.name, e2 && e2.message);
+                }
+            }
+            throw primerError;
+        }
+        function describirErrorMic(e) {
+            const n = (e && e.name) || '';
+            if (n === 'NotFoundError' || n === 'OverconstrainedError' || n === 'DevicesNotFoundError')
+                return 'Este equipo no tiene micrófono conectado.';
+            if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError')
+                return 'Windows no deja usar el micrófono (Configuración → Privacidad → Micrófono).';
+            if (n === 'NotReadableError' || n === 'AbortError' || n === 'TrackStartError')
+                return 'El micrófono lo está usando otro programa (otra llamada, Zoom…).';
+            return 'No se pudo usar el micrófono' + (n ? ' (' + n + ')' : '') + '.';
+        }
+        function avisoSinMic() {
+            setEstado(est.motivoMic + ' Estás en la llamada para escuchar y ver; para hablar, conecta un micrófono y pulsa el botón del micrófono.');
+            const b = document.getElementById('btnMute');
+            if (b) { b.classList.add('active'); b.innerHTML = '<i class="fas fa-microphone-slash"></i>'; }
+        }
+        async function activarMicTarde() {
+            try {
+                const flujo = await obtenerMicrofono();
+                est.localStream = flujo;
+                est.sinMic = false;
+                est.muted = false;
+                if (est.room) {
+                    for (const t of flujo.getAudioTracks()) await est.room.localParticipant.publishTrack(t);
+                }
+                const b = document.getElementById('btnMute');
+                if (b) { b.classList.remove('active'); b.innerHTML = '<i class="fas fa-microphone"></i>'; }
+                setEstadoTemporal('Micrófono activado');
+            } catch (e) {
+                est.motivoMic = describirErrorMic(e) + (e && e.message ? ' [' + e.message + ']' : '');
+                avisoSinMic();
+            }
+        }
+
         // ===== Controles =====
         function toggleMute() {
+            if (est.sinMic) { activarMicTarde(); return; }
             if (!est.localStream) return;
             est.muted = !est.muted;
             est.localStream.getAudioTracks().forEach(t => t.enabled = !est.muted);
+            // 15/12/2026: además se pausa la publicación (en una conferencia grande no viaja audio de quien está silenciado)
+            if (est.room) est.room.localParticipant.audioTrackPublications.forEach(function (p) { try { est.muted ? p.mute() : p.unmute(); } catch (e) {} });
             const b = document.getElementById('btnMute');
             b.classList.toggle('active', est.muted);
             b.innerHTML = est.muted ? '<i class="fas fa-microphone-slash"></i>' : '<i class="fas fa-microphone"></i>';
@@ -445,15 +651,50 @@
                 else console.error('Error con la cámara:', e);
             }
         }
+        // ===== Pantalla compartida nítida (05/11/2026) =====
+        // Antes iba con los valores por defecto: a la mínima bajaba resolución y el texto se veía
+        // pixelado. Ahora: resolución completa, contenido tipo «detalle», hasta 4 Mbps y, si la red
+        // se aprieta, baja los cuadros por segundo y NO la nitidez. Quien tenga una conexión lenta
+        // (sede rural, satélite) recibe la capa de 720p sin frenar a los demás.
+        function opcionesCapturaPantalla(conSonido) {
+            const o = { resolution: { width: 1920, height: 1080, frameRate: 15 }, contentHint: 'detail' };
+            if (conSonido) {
+                o.audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+                o.systemAudio = 'include';
+            }
+            return o;
+        }
+        function opcionesPublicarPantalla() {
+            const P = LivekitClient.ScreenSharePresets;
+            return {
+                screenShareEncoding: { maxBitrate: 4000000, maxFramerate: 15 },
+                screenShareSimulcastLayers: [P.h720fps5],
+                degradationPreference: 'maintain-resolution',
+                audioPreset: LivekitClient.AudioPresets.musicHighQuality,
+                dtx: false
+            };
+        }
         async function toggleShare() {
             if (!est.room) return;
             const b = document.getElementById('btnShare');
             try {
                 const activo = est.room.localParticipant.isScreenShareEnabled;
-                await est.room.localParticipant.setScreenShareEnabled(!activo);
+                if (activo) {
+                    await est.room.localParticipant.setScreenShareEnabled(false);
+                } else {
+                    // 05/11/2026: compartir también el SONIDO de lo que se muestra (un video, una
+                    // presentación con audio). Sin cancelación de eco ni supresión de ruido, que
+                    // estropean la música y las voces del video. Al elegir qué compartir hay que
+                    // marcar «Compartir audio» (pestaña) o «Compartir audio del sistema» (pantalla).
+                    await est.room.localParticipant.setScreenShareEnabled(true, opcionesCapturaPantalla(true), opcionesPublicarPantalla());
+                    const conSonido = est.room.localParticipant.getTrackPublication(LivekitClient.Track.Source.ScreenShareAudio);
+                    if (!conSonido) {
+                        setEstadoTemporal('Compartes la pantalla sin sonido. Para pasar el audio de un video, vuelve a compartir y marca «Compartir audio».');
+                    }
+                }
                 const ahora = est.room.localParticipant.isScreenShareEnabled;
                 b.classList.toggle('sharing', ahora);
-                b.title = ahora ? 'Dejar de compartir' : 'Compartir pantalla';
+                b.title = ahora ? 'Dejar de compartir' : 'Compartir pantalla (con sonido)';
             } catch (e) {
                 if (e && (e.name === 'NotAllowedError' || /Permission|cancel/i.test(String(e)))) return;
                 console.error('Error compartiendo pantalla:', e);
@@ -544,13 +785,89 @@
             }
         });
 
+        // ===== Elegir micrófono, altavoz y cámara en caliente dentro de la conferencia =====
+        // Muchos tienen 2 micrófonos / 3 parlantes / varias cámaras: aquí se cambia sin cortar nada.
+        function ponerSelectoresDeDispositivos() {
+            if (!window.LlamadaDispositivos) return;
+            const LD = window.LlamadaDispositivos;
+            LD.ponerFlecha('btnMute', 'audioinput', async (id) => {
+                if (est.room) { try { await est.room.switchActiveDevice('audioinput', id); } catch (e) { console.warn('mic', e); } }
+            });
+            LD.ponerFlecha('btnMute', 'audiooutput', async (id) => {
+                for (const el of document.querySelectorAll('audio, video')) {
+                    if (el.setSinkId) { try { await el.setSinkId(id); } catch (e) {} }
+                }
+            });
+            LD.ponerFlecha('btnCam', 'videoinput', async (id) => {
+                if (est.room) { try { await est.room.switchActiveDevice('videoinput', id); } catch (e) { console.warn('cam', e); } }
+            });
+        }
+
+        // ===== Pop-out de pantalla (ventana aparte) =====
+        // Ventana principal: abre la ventana secundaria y deja a los participantes con mas espacio.
+        function abrirPopoutPantalla() {
+            var url = '/chat/conferencia?room=' + encodeURIComponent(ROOM) + '&name=' + encodeURIComponent(NOMBRE_SALA) + '&popout=pantalla';
+            var w = window.open(url, 'mq-popout-pantalla', 'width=1280,height=760,menubar=no,toolbar=no,location=no');
+            if (!w) { alert('El navegador bloqueó la ventana. Permite las ventanas emergentes para Raíces.'); return; }
+            est.popoutWin = w; est.popoutAbierto = true;
+            var grid = document.getElementById('grid'); if (grid) grid.classList.add('pantalla-en-popout');
+            ajustarGrid();
+            clearInterval(est.popoutVigila);
+            est.popoutVigila = setInterval(function () {
+                if (!est.popoutWin || est.popoutWin.closed) cerrarPopoutPantalla();
+            }, 1000);
+        }
+        function cerrarPopoutPantalla() {
+            clearInterval(est.popoutVigila);
+            est.popoutAbierto = false; est.popoutWin = null;
+            var grid = document.getElementById('grid'); if (grid) grid.classList.remove('pantalla-en-popout');
+            ajustarGrid();
+        }
+        // Ventana secundaria: SOLO muestra la pantalla compartida (stream de la principal por opener).
+        function iniciarModoPopout() {
+            document.body.classList.add('modo-popout');
+            document.title = 'Pantalla compartida — ' + NOMBRE_SALA;
+            var cont = document.createElement('div'); cont.className = 'popout-cont';
+            var v = document.createElement('video'); v.autoplay = true; v.playsInline = true; v.muted = true; v.id = 'popoutVideo';
+            var msg = document.createElement('div'); msg.className = 'popout-msg'; msg.id = 'popoutMsg';
+            msg.textContent = 'Esperando la pantalla compartida…';
+            cont.appendChild(v); cont.appendChild(msg); document.body.appendChild(cont);
+            function ajusta() { if (v.videoWidth && v.videoHeight) v.style.aspectRatio = v.videoWidth + ' / ' + v.videoHeight; }
+            v.addEventListener('loadedmetadata', ajusta); v.addEventListener('resize', ajusta);
+            function sinc() {
+                var op = window.opener;
+                if (!op || op.closed) { v.srcObject = null; msg.style.display = 'block'; msg.textContent = 'La conferencia se cerró. Puedes cerrar esta ventana.'; return; }
+                var src = null;
+                try { var el = op.document.querySelector('.tile.pantalla video'); if (el) src = el.srcObject; } catch (e) {}
+                if (src) { if (v.srcObject !== src) { v.srcObject = src; v.play().catch(function () {}); } msg.style.display = 'none'; }
+                else { v.srcObject = null; msg.style.display = 'block'; msg.textContent = 'Nadie está compartiendo pantalla ahora.'; }
+            }
+            sinc();
+            est.popoutTimer = setInterval(sinc, 800);
+            window.addEventListener('beforeunload', function () { try { clearInterval(est.popoutTimer); } catch (e) {} });
+        }
+
         // ===== Arranque =====
-        if (!ROOM || ROOM.indexOf('conf_') !== 0) {
+        if (Q.get('popout') === 'pantalla') {
+            // Ventana secundaria: solo muestra la pantalla compartida (sin conexión propia).
+            iniciarModoPopout();
+        } else if (!ROOM || ROOM.indexOf('conf_') !== 0) {
             setEstado('Sala de conferencia inválida');
         } else {
             est.socket = io({ transports: ['websocket', 'polling'] });
             conectar();
         }
     </script>
+    <!-- T-101: aro alrededor de quien habla -->
+    <script src="/static/js/chat-conferencia-hablando.js?v=20261111-t101r"></script>
+    <script src="/static/js/chat-conferencia-foco.js?v=20261112-t111"></script>
+    <!-- T-101: micrófono apagado en cada mosaico -->
+    <script src="/static/js/chat-conferencia-micro.js?v=20261111-t101s"></script>
+    <!-- 12/11/2026: sumar a alguien a la conferencia en marcha -->
+    <script src="/static/js/llamada-agregar.js?v=2"></script>
+    <script src="/static/js/chat-conferencia-agregar.js?v=20261112a"></script>
+    <script src="/static/js/llamada-dispositivos.js?v=1"></script>
+<!-- T-101: funciones estables para la app de escritorio (atajos y mini ventana) -->
+<script src="/static/js/chat-api-app.js?v=20261111-t101w"></script>
 </body>
 </html>

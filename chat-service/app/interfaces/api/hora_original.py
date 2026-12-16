@@ -20,6 +20,8 @@ Descartar significa quedarse solo con la hora real de llegada, que siempre es de
 from datetime import datetime, timedelta, timezone
 
 CAMPO = 'escrito_en'
+# Ecuador: huso fijo -05:00 (sin horario de verano).
+_HUSO_EC = timezone(timedelta(hours=-5))
 MARGEN_FUTURO = timedelta(minutes=2)
 ANTIGUEDAD_MAXIMA = timedelta(days=7)
 
@@ -37,7 +39,9 @@ def leer(datos):
     except (TypeError, ValueError):
         return None
     if cuando.tzinfo is None:
-        cuando = cuando.replace(tzinfo=timezone.utc)
+        # Un instante sin huso, en este sistema, es hora local de Ecuador (igual que
+        # created_at). La app debe enviarlo CON huso; esto es solo el respaldo.
+        cuando = cuando.replace(tzinfo=_HUSO_EC)
     ahora = datetime.now(timezone.utc)
     if cuando > ahora + MARGEN_FUTURO:
         return None
@@ -67,13 +71,12 @@ def guardar(sesion, mensaje_id, cuando):
 
 
 def para_mostrar(cuando):
-    """Devuelve la hora en el MISMO formato que usa `created_at` al salir hacia el cliente:
-    hora local del servidor y sin indicar el huso.
+    """Devuelve la hora de escritura en ISO 8601 CON huso de Ecuador (-05:00), el MISMO
+    que ahora lleva `created_at` (Punto 5, 13/11/2026).
 
-    No es un capricho: `created_at` viaja asi, y si `escrito_en` fuera en UTC con huso, el
-    cliente compararia dos horas que no son comparables y mostraria diferencias absurdas
-    (se vio en la prueba: casi un dia de diferencia en un mensaje de hace 18 minutos).
-    Las dos horas que se muestran juntas tienen que medirse con la misma vara.
+    Las dos horas que se muestran juntas tienen que medirse con la misma vara: antes
+    `created_at` salia sin huso y por eso aqui se quitaba el huso; ahora ambas van en
+    -05:00, comparables y sin que el cliente tenga que suponer la zona.
     """
     if cuando is None:
         return None
@@ -83,8 +86,8 @@ def para_mostrar(cuando):
         except ValueError:
             return cuando
     if cuando.tzinfo is None:
-        return cuando.isoformat()
-    return cuando.astimezone().replace(tzinfo=None).isoformat()
+        cuando = cuando.replace(tzinfo=_HUSO_EC)
+    return cuando.astimezone(_HUSO_EC).isoformat()
 
 
 def desde_metadata(metadata):

@@ -52,8 +52,8 @@
             // Eventos
             chatRealtime.on('onMessage', handleUltraFastMessage);
             chatRealtime.on('onTyping', handleUltraFastTyping);
-            chatRealtime.on('onOnline', data => updateUserPresence(data.userId, true));
-            chatRealtime.on('onOffline', data => updateUserPresence(data.userId, false));
+            chatRealtime.on('onOnline', data => updateUserPresenceUI(data.userId, true));  // 01/12: pintar, no mandar mi latido
+            chatRealtime.on('onOffline', data => updateUserPresenceUI(data.userId, false));
             chatRealtime.on('onRead', data => {
                 if (data.conversationId == currentConversationId) {
                     updateAllMessagesToRead();

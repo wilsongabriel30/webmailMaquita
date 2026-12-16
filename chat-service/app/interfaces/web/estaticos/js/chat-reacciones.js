@@ -67,13 +67,24 @@
             picker = document.createElement('div');
             picker.id = `reaction-picker-${messageId}`;
             picker.className = 'reaction-picker';
-            picker.innerHTML = `
-                <div class="reaction-emoji-list">
-                    ${['❤️', '👍', '😂', '😮', '😢', '😡', '🙏', '🎉'].map(emoji =>
-                        `<div class="reaction-emoji-item" onclick="addReaction(${messageId}, '${emoji}')">${emoji}</div>`
-                    ).join('')}
-                </div>
-            `;
+            // Selector mas completo (12/11/2026): el + ya no repite los 5 rapidos de la barra.
+            picker.classList.add('mq-picker');
+            var MQ_EMOJIS = ['👍','❤️','😂','😮','😢','😡','🙏','🎉',
+                '😀','😄','😊','😍','😘','😎','🤔','😴',
+                '🥳','😇','😭','🤯','👏','🙌','👌','✌️',
+                '🤝','💪','👋','🫂','🔥','⭐','✨','✅','❌','💯',
+                '🧡','💛','💚','💙','💜','🖤'];
+            var mqGrid = document.createElement('div');
+            mqGrid.className = 'mq-picker-grid';
+            MQ_EMOJIS.forEach(function (emoji) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'mq-picker-item';
+                b.textContent = emoji;
+                b.addEventListener('click', function () { addReaction(messageId, emoji); });
+                mqGrid.appendChild(b);
+            });
+            picker.appendChild(mqGrid);
 
             const messageDiv = event.currentTarget.closest('.message');
             messageDiv.appendChild(picker);
@@ -114,6 +125,7 @@
 
                 // Actualizar inmediatamente la UI (no esperar Socket.IO)
                 actualizarReaccionEnMensaje(messageId, emoji, currentUserId, true);
+                mqAnimarReaccionFlotante(messageId, emoji);
             } else {
                 console.error('Error agregando reacción:', result.error || result.mensaje);
                 alert('Error al agregar reacción: ' + (result.error || result.mensaje || 'Error desconocido'));
@@ -231,3 +243,21 @@
         }
     }
 
+
+    // Animacion de reaccion: un emoji que salta y se eleva sobre el mensaje (12/11/2026).
+    function mqAnimarReaccionFlotante(messageId, emoji) {
+        try {
+            var m = document.querySelector('.message[data-message-id="' + messageId + '"]');
+            if (!m) return;
+            var cont = m.querySelector('.message-content') || m;
+            var r = cont.getBoundingClientRect();
+            var fly = document.createElement('span');
+            fly.className = 'mq-react-fly';
+            fly.textContent = emoji;
+            fly.style.left = Math.round(r.left + Math.min(40, r.width / 2)) + 'px';
+            fly.style.top = Math.round(r.top + 6) + 'px';
+            document.body.appendChild(fly);
+            setTimeout(function () { if (fly.parentNode) fly.parentNode.removeChild(fly); }, 950);
+        } catch (e) {}
+    }
+    window.mqAnimarReaccionFlotante = mqAnimarReaccionFlotante;

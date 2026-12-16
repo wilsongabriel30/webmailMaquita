@@ -204,6 +204,11 @@
             return;
         }
 
+        // T-116 Fase 3: sin conexión → bandeja de salida (el archivo sale al reconectar)
+        if (!navigator.onLine && window.MaquitaOutbox && MaquitaOutbox.disponible()) {
+            if (await MaquitaOutbox.encolarArchivo(file, type)) return;
+        }
+
         const formData = new FormData();
         formData.append('file', file);
         formData.append('message_type', type);
@@ -229,6 +234,10 @@
             }
         } catch (error) {
             console.error('Error:', error);
+            // T-116 Fase 3: si fue por falta de red, a la bandeja de salida
+            if (window.MaquitaOutbox && MaquitaOutbox.disponible() && MaquitaOutbox.esSinRed(error)) {
+                if (await MaquitaOutbox.encolarArchivo(file, type)) return;
+            }
             toastr.error('Error de conexión');
         }
     }

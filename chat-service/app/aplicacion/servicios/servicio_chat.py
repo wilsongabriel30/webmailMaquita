@@ -11,8 +11,23 @@ Fecha: 2026-01-02
 """
 
 from typing import Optional, List, Dict, Any
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from uuid import uuid4
+
+# Ecuador: huso fijo -05:00 (sin horario de verano). Las fechas salen SIEMPRE con huso
+# (ISO 8601 con offset) para que el cliente no tenga que suponerlo (Punto 5, 13/11/2026).
+_HUSO_EC = timezone(timedelta(hours=-5))
+
+
+def _iso_ec(dt):
+    """datetime → ISO 8601 con huso de Ecuador. Naive = hora local de Ecuador."""
+    if not dt:
+        return None
+    try:
+        dt = dt.replace(tzinfo=_HUSO_EC) if dt.tzinfo is None else dt.astimezone(_HUSO_EC)
+        return dt.isoformat()
+    except Exception:
+        return None
 from dataclasses import dataclass
 
 from modulos.chat.dominio.entidades.conversacion import Conversacion, Participante
@@ -76,7 +91,13 @@ class ConversacionDTO:
             avatar_ruta=conv.avatar_ruta,
             ultimo_mensaje_en=conv.ultimo_mensaje_en.isoformat() if conv.ultimo_mensaje_en else None,
             ultimo_mensaje_preview=conv.ultimo_mensaje_preview,
-            mensajes_no_leidos=no_leidos
+            mensajes_no_leidos=no_leidos,
+            # 05/11/2026: el detalle (GET /conversations/<id>) los perdía y la llamada grupal
+            # creía que el grupo no tenía a nadie más. La lista los vuelve a fijar después.
+            participantes=[
+                {"usuario_id": p.usuario_id, "rol": getattr(p.rol, "value", p.rol)}
+                for p in (getattr(conv, "participantes", None) or [])
+            ]
         )
 
 
@@ -97,6 +118,7 @@ class MensajeDTO:
     reacciones: Dict[str, List[int]] = None
     remitente: Optional[Dict[str, Any]] = None
     gif_url: Optional[str] = None  # URL del GIF para mensajes tipo gif
+    forwarded_from_id: Optional[int] = None  # T-120: id del mensaje original reenviado
 
     @classmethod
     def desde_entidad(cls, msg: Mensaje) -> 'MensajeDTO':
@@ -118,8 +140,9 @@ class MensajeDTO:
             respuesta_a_id=msg.respuesta_a_id,
             editado=msg.editado,
             eliminado=msg.eliminado,
-            # Asegurar formato ISO con timezone para correcta conversión en cliente
-            creado_en=msg.creado_en.isoformat() if msg.creado_en else None,  # isoformat() incluye +00:00 si tiene timezone
+            # Formato ISO 8601 SIEMPRE con huso (Punto 5): created_at y escrito_en se
+            # miden con la misma vara (-05:00), para que el cliente los compare bien.
+            creado_en=_iso_ec(msg.creado_en),
             archivos=archivos,
             reacciones=reacciones,
             remitente={
@@ -127,7 +150,8 @@ class MensajeDTO:
                 'nombre': msg.remitente_nombre,
                 'avatar': msg.remitente_avatar
             } if msg.remitente_nombre else None,
-            gif_url=gif_url
+            gif_url=gif_url,
+            forwarded_from_id=getattr(msg, 'reenviado_de_id', None)
         )
 
 
@@ -501,6 +525,73 @@ class ServicioChat:
             datos={'mensajes': mensajes_dto}
         )
 
+    def sincronizar_mensajes(
+        self,
+        conversacion_id: int,
+        usuario_id: int,
+        despues_de_id: Optional[int] = None,
+        despues_de_timestamp=None,
+        limite: int = 200,
+    ) -> RespuestaChat:
+        """Mensajes perdidos tras una reconexión (sync_chat): los POSTERIORES al último
+        que vio el cliente, en orden ascendente. De SOLO LECTURA: no marca entregado ni
+        leído (eso lo hacen las rutas propias). Resuelve el sync_chat, que antes llamaba a
+        un método inexistente."""
+        participante = self._repo_participante.buscar_en_conversacion(conversacion_id, usuario_id)
+        if not participante or not participante.activo:
+            return RespuestaChat(exito=False, mensaje="No tienes acceso a esta conversacion")
+        mensajes = self._repo_mensaje.obtener_mensajes_despues_de(
+            conversacion_id, despues_de_id, despues_de_timestamp, limite
+        )
+        mensajes_dto = []
+        for msg in mensajes:
+            try:
+                msg.reacciones = self._repo_reaccion.obtener_reacciones_mensaje(msg.id)
+            except Exception:
+                msg.reacciones = []
+            mensajes_dto.append(MensajeDTO.desde_entidad(msg).__dict__)
+        return RespuestaChat(exito=True, mensaje="OK", datos={'mensajes': mensajes_dto})
+
+    def reenviar_mensaje(self, mensaje_id: int, remitente_id: int, conversacion_destino_id: int) -> "RespuestaChat":
+        """Reenvia un mensaje existente a otra conversacion (T-119, 12/11/2026).
+
+        El ServicioChat activo no implementaba este metodo (la ruta lo llamaba y daba 500,
+        aunque fijar/anclar si funcionaba). Reusa los flujos ya probados: enviar_mensaje para
+        texto y enviar_mensaje_con_archivos para imagenes/documentos, referenciando el MISMO
+        fichero (sin copia fisica)."""
+        original = self._repo_mensaje.buscar_por_id(mensaje_id)
+        if not original:
+            return RespuestaChat(exito=False, mensaje="Mensaje no encontrado")
+
+        p_orig = self._repo_participante.buscar_en_conversacion(original.conversacion_id, remitente_id)
+        if not p_orig or not p_orig.activo:
+            return RespuestaChat(exito=False, mensaje="No tienes acceso a este mensaje")
+
+        p_dest = self._repo_participante.buscar_en_conversacion(conversacion_destino_id, remitente_id)
+        if not p_dest or not p_dest.activo:
+            return RespuestaChat(exito=False, mensaje="No tienes acceso a la conversacion destino")
+
+        archivos = getattr(original, "archivos", None) or []
+        if archivos:
+            tipo_media = archivos[0].tipo
+            tipo_str = tipo_media.value if hasattr(tipo_media, "value") else str(tipo_media)
+            archivos_data = [{
+                "ruta": a.ruta, "nombre": a.nombre, "tamanio": a.tamanio, "tipo_mime": a.tipo_mime,
+                "ancho": getattr(a, "ancho", None), "alto": getattr(a, "alto", None),
+                "duracion": getattr(a, "duracion", None), "miniatura_ruta": getattr(a, "miniatura_ruta", None),
+            } for a in archivos]
+            res = self.enviar_mensaje_con_archivos(
+                conversacion_id=conversacion_destino_id, remitente_id=remitente_id,
+                archivos=archivos_data, tipo_media=tipo_str, contenido=original.contenido,
+                reenviado_de_id=original.id
+            )
+        else:
+            res = self.enviar_mensaje(conversacion_destino_id, remitente_id, original.contenido or "", tipo="text", reenviado_de_id=original.id)
+
+        if not res.exito:
+            return RespuestaChat(exito=False, mensaje=res.mensaje or "No se pudo reenviar")
+        return RespuestaChat(exito=True, mensaje="Mensaje reenviado", datos=res.datos)
+
     def enviar_mensaje(
         self,
         conversacion_id: int,
@@ -508,7 +599,8 @@ class ServicioChat:
         contenido: str,
         tipo: str = 'text',
         respuesta_a_id: Optional[int] = None,
-        client_id: Optional[str] = None
+        client_id: Optional[str] = None,
+        reenviado_de_id: Optional[int] = None
     ) -> RespuestaChat:
         """Envia un mensaje a una conversacion."""
         # Verificar idempotencia si hay client_id
@@ -527,6 +619,11 @@ class ServicioChat:
         )
         if not participante or not participante.activo:
             return RespuestaChat(exito=False, mensaje="No tienes acceso a esta conversacion")
+        # Grupos de solo avisos (15/12/2026): ver aplicacion/servicios/permiso_escribir.py
+        from aplicacion.servicios.permiso_escribir import motivo_sin_permiso
+        _sin_permiso = motivo_sin_permiso(conversacion_id, remitente_id)
+        if _sin_permiso:
+            return RespuestaChat(exito=False, mensaje=_sin_permiso, datos={'motivo': 'solo_avisos'})
 
         # Validar contenido
         if contenido and len(contenido) > ConstantesChat.MAX_LONGITUD_MENSAJE:
@@ -545,10 +642,13 @@ class ServicioChat:
         # Asignar client_id si existe
         if client_id:
             mensaje.client_id = client_id
+        # Reenvio (T-120): marca el mensaje origen para mostrar la etiqueta "Reenviado"
+        if reenviado_de_id:
+            mensaje.reenviado_de_id = reenviado_de_id
         mensaje = self._repo_mensaje.crear(mensaje)
 
         # DEBUG: Confirmar que el mensaje se creó
-        print(f"[DEBUG-SAVE] Mensaje creado: ID={mensaje.id}, conv={conversacion_id}, contenido='{contenido[:50]}...' client_id={client_id}")
+        print(f"[DEBUG-SAVE] Mensaje creado: ID={mensaje.id}, conv={conversacion_id}, client_id={client_id}")
 
         # Actualizar ultimo mensaje de la conversacion
         self._repo_conversacion.actualizar_ultimo_mensaje(
@@ -645,7 +745,9 @@ class ServicioChat:
         remitente_id: int,
         archivos: List[Dict[str, Any]],
         tipo_media: str,
-        contenido: Optional[str] = None
+        contenido: Optional[str] = None,
+        reenviado_de_id: Optional[int] = None,
+        client_id: Optional[str] = None
     ) -> RespuestaChat:
         """
         Envia un mensaje con archivos multimedia.
@@ -663,12 +765,27 @@ class ServicioChat:
         Returns:
             RespuestaChat con el mensaje creado
         """
+        # Idempotencia durable: si ya se guardó este client_id, devolverlo (no duplicar).
+        if client_id:
+            existente = self._repo_mensaje.buscar_por_client_id(client_id)
+            if existente:
+                return RespuestaChat(
+                    exito=True,
+                    mensaje="Mensaje ya enviado (idempotente)",
+                    datos={'mensaje': MensajeDTO.desde_entidad(existente).__dict__}
+                )
+
         # Verificar participacion
         participante = self._repo_participante.buscar_en_conversacion(
             conversacion_id, remitente_id
         )
         if not participante or not participante.activo:
             return RespuestaChat(exito=False, mensaje="No tienes acceso a esta conversacion")
+        # Grupos de solo avisos (15/12/2026): ver aplicacion/servicios/permiso_escribir.py
+        from aplicacion.servicios.permiso_escribir import motivo_sin_permiso
+        _sin_permiso = motivo_sin_permiso(conversacion_id, remitente_id)
+        if _sin_permiso:
+            return RespuestaChat(exito=False, mensaje=_sin_permiso, datos={'motivo': 'solo_avisos'})
 
         # Validar cantidad de archivos
         if len(archivos) > ConstantesChat.MAX_ARCHIVOS_POR_MENSAJE:
@@ -694,6 +811,11 @@ class ServicioChat:
             tipo_media_enum,
             contenido
         )
+        # Reenvio (T-120): marca el mensaje origen para mostrar la etiqueta "Reenviado"
+        if reenviado_de_id:
+            mensaje.reenviado_de_id = reenviado_de_id
+        if client_id:
+            mensaje.client_id = client_id
         mensaje = self._repo_mensaje.crear(mensaje)
 
         # Agregar archivos
@@ -1032,6 +1154,11 @@ class ServicioChat:
         usuario_id: int
     ) -> RespuestaChat:
         """Agrega un participante a un grupo."""
+        # Grupo automático (15/12/2026): ver aplicacion/servicios/grupo_automatico.py
+        from aplicacion.servicios.grupo_automatico import bloqueo_por_automatico
+        _bloqueo = bloqueo_por_automatico(conversacion_id)
+        if _bloqueo:
+            return RespuestaChat(exito=False, mensaje=_bloqueo)
         conv = self._repo_conversacion.buscar_por_id(conversacion_id)
         if not conv or not conv.es_grupo():
             return RespuestaChat(exito=False, mensaje="Grupo no encontrado")
@@ -1088,6 +1215,11 @@ class ServicioChat:
         usuario_id: int
     ) -> RespuestaChat:
         """Elimina un participante de un grupo."""
+        # Grupo automático (15/12/2026): ver aplicacion/servicios/grupo_automatico.py
+        from aplicacion.servicios.grupo_automatico import bloqueo_por_automatico
+        _bloqueo = bloqueo_por_automatico(conversacion_id)
+        if _bloqueo:
+            return RespuestaChat(exito=False, mensaje=_bloqueo)
         # [A-5] Igual que al agregar: quien ya no esta en el grupo no expulsa a nadie.
         admin = self._repo_participante.buscar_en_conversacion(conversacion_id, admin_id)
         if not admin or not admin.activo or not admin.puede_expulsar_miembros():
@@ -1113,6 +1245,11 @@ class ServicioChat:
         usuario_id: int
     ) -> RespuestaChat:
         """El usuario sale del grupo."""
+        # Grupo automático (15/12/2026): ver aplicacion/servicios/grupo_automatico.py
+        from aplicacion.servicios.grupo_automatico import bloqueo_por_automatico
+        _bloqueo = bloqueo_por_automatico(conversacion_id)
+        if _bloqueo:
+            return RespuestaChat(exito=False, mensaje=_bloqueo)
         participante = self._repo_participante.buscar_en_conversacion(
             conversacion_id, usuario_id
         )

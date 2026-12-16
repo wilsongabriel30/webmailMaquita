@@ -48,6 +48,15 @@ def registrar(socketio):
         if conversation_id and not _es_participante(usuario_id, conversation_id):
             emit('error', {'message': 'No autorizado'})
             return
+        # Conferencia grande (15/12/2026): sin timbre, aviso «Unirse» en el grupo; ver conferencia_grande.py
+        from interfaces.websocket import conferencia_grande as _cg
+        _cg.CONFERENCIAS = active_conferences
+        _grande = _cg.es_grande(conversation_id, len(participants))
+        if _grande:
+            from aplicacion.servicios.permiso_escribir import motivo_sin_permiso
+            if not conversation_id or motivo_sin_permiso(conversation_id, usuario_id):
+                emit('error', {'message': 'En este grupo solo los administradores pueden iniciar una conferencia.', 'motivo': 'conferencia_grande'})
+                return
         if room_id in active_conferences and active_conferences[room_id].get('creator') != usuario_id:
             emit('error', {'message': 'Esa sala ya existe'})
             return
@@ -59,7 +68,8 @@ def registrar(socketio):
             'invitados': {str(p.get('id', '')) for p in participants if str(p.get('id', ''))} | {str(usuario_id)},
             'conversation_id': conversation_id,
             'created_at': time.time(),
-            'room_name': room_name
+            'room_name': room_name,
+            'tipo': tipo_llamada
         }
 
         # [A-5] Dejar constancia de quien estuvo: es lo que despues decide quien
@@ -74,6 +84,10 @@ def registrar(socketio):
         join_room(f"conference_{room_id}")
         # T-48: en una llamada o reunion, el puntito pasa a OCUPADO solo
         _marcar_llamada(usuario_id, True)
+        if _grande:   # sin timbre ni notificación a cada persona: aviso «Unirse» en el grupo
+            _cg.iniciar(socketio, active_conferences[room_id], room_id, usuario_nombre)
+            logger.info(f"[Conference] {usuario_nombre} ({usuario_id}) creo conferencia GRANDE {room_id} en conv {conversation_id}")
+            return
 
         logger.info(f"[Conference] {usuario_nombre} ({usuario_id}) creo conferencia {room_id} con {len(participants)} invitados")
 
@@ -108,10 +122,20 @@ def registrar(socketio):
                        f"{URL_BASE}/chat/conferencia?role=guest&room={quote(str(room_id))}&name={quote(str(room_name))}"
                        f"&conv={conversation_id or ''}{'&video=1' if tipo_llamada == 'video' else ''}",
                        {'origen': 'llamadas', 'avatar': _avatar,
+                        # T-101: entrar con cámara o solo con voz; el id de la llamada es el de la sala
+                        'url_video': f"{URL_BASE}/chat/conferencia?role=guest&room={quote(str(room_id))}&name={quote(str(room_name))}&conv={conversation_id or ''}&video=1",
+                        'url_voz': f"{URL_BASE}/chat/conferencia?role=guest&room={quote(str(room_id))}&name={quote(str(room_name))}&conv={conversation_id or ''}",
+                        'llamada_id': str(room_id),
                         'llamada': {'grupal': True, 'tipo': tipo_llamada, 'room_id': room_id, 'room_name': room_name, 'conversacion_id': conversation_id,
                                     'caller_id': usuario_id, 'caller_name': usuario_nombre}})
         except Exception as _e:
             print(f"[notificaciones] llamada grupal: {_e}")
+        # T-109: quien no entre ni rechace en el plazo, la tiene como llamada perdida
+        try:
+            from interfaces.websocket import ws_conferencia_perdidas
+            ws_conferencia_perdidas.vigilar(socketio, active_conferences[room_id], room_id, usuario_id, usuario_nombre, _ids)
+        except Exception as _e:
+            print(f"[conferencia perdida] no se pudo vigilar: {_e}")
 
     @socketio.on('conference_join')
     def manejar_conference_join(data):
@@ -150,6 +174,12 @@ def registrar(socketio):
 
         # Agregar nuevo participante
         conf['participants'][str(usuario_id)] = usuario_nombre
+        # 05/11/2026: se unió en un dispositivo → las demás sesiones de la persona dejan de sonar.
+        try:
+            socketio.emit('call_cancelled', {'room_id': room_id, 'motivo': 'unido_en_otro_dispositivo'},
+                          room=f"user_{usuario_id}", skip_sid=request.sid)
+        except Exception as _e:
+            logger.warning(f"[Conference] no se pudo callar las otras sesiones: {_e}")
 
         # Unirse a la sala Socket.IO
         join_room(f"conference_{room_id}")
@@ -240,7 +270,7 @@ def registrar(socketio):
 
         logger.info(f"[Conference] {usuario_nombre} ({usuario_id}) abandono conferencia {room_id}. Quedan: {len(conf['participants'])}")
 
-        if len(conf['participants']) <= 1:
+        if len(conf['participants']) <= (0 if conf.get('grande') else 1):   # la grande sigue mientras quede alguien
             # Notificar al ultimo que la conferencia termino
             socketio.emit('conference_ended', {
                 'room_id': room_id,
@@ -248,6 +278,9 @@ def registrar(socketio):
             }, room=f"conference_{room_id}")
             # Limpiar
             del active_conferences[room_id]
+            if conf.get('grande'):
+                from interfaces.websocket import conferencia_grande as _cg
+                _cg.terminar(socketio, conf, room_id)
             logger.info(f"[Conference] Conferencia {room_id} terminada (ultimo participante)")
         else:
             # Notificar a los demas
@@ -275,6 +308,25 @@ def registrar(socketio):
 
         conf = active_conferences[room_id]
 
+        # 05/11/2026: si ya está dentro (se unió en otro dispositivo), o es el rechazo automático
+        # de una sesión «ocupada», no se avisa al creador ni se callan las demás sesiones.
+        if str(usuario_id) in conf.get('participants', {}):
+            return
+        rechazos = conf.setdefault('rechazos', set())
+        if str(usuario_id) in rechazos:
+            return
+        try:
+            if time.time() - float(conf.get('created_at') or 0) < 1.5:
+                return
+        except Exception:
+            pass
+        rechazos.add(str(usuario_id))
+        try:
+            socketio.emit('call_cancelled', {'room_id': room_id, 'motivo': 'rechazada_en_otro_dispositivo'},
+                          room=f"user_{usuario_id}", skip_sid=request.sid)
+        except Exception:
+            pass
+
         # Notificar al creador
         socketio.emit('conference_user_rejected', {
             'room_id': room_id,
@@ -284,3 +336,9 @@ def registrar(socketio):
 
         logger.info(f"[Conference] {usuario_nombre} ({usuario_id}) rechazo conferencia {room_id}")
 
+    # 12/11/2026: sumar a alguien a una conferencia en marcha (módulo aparte)
+    try:
+        from interfaces.websocket import ws_conferencia_agregar
+        ws_conferencia_agregar.registrar(socketio, active_conferences)
+    except Exception as _e:
+        logger.warning(f"[Conference] no se pudo registrar conference_add: {_e}")

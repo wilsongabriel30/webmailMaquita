@@ -30,6 +30,16 @@ REVALIDAR_SEG = int(os.getenv("CHAT_REVALIDAR_SESION_SEG", "300"))
 TTL_REVOCACION = 86400
 LIMITE_REVOCAR_POR_MIN = int(os.getenv("CHAT_REVOCAR_LIMITE_MIN", "60"))
 
+# 17/11/2026 (decisión de la dirección: el chat no debe caer cuando cae el correo).
+# Si el correo NO RESPONDE (caído o sin red), una sesión que el correo ya había dado por buena
+# sigue valiendo durante este margen, contado desde su última comprobación correcta. Si el correo
+# responde «no válida», o llega una revocación, la sesión se cierra como siempre. 0 = sin margen.
+GRACIA_SIN_CORREO_SEG = int(os.getenv("CHAT_GRACIA_SIN_CORREO_SEG", "43200"))
+REINTENTO_SIN_CORREO_SEG = int(os.getenv("CHAT_REINTENTO_SIN_CORREO_SEG", "30"))
+CAIDO = "caido"
+_correo_caido_hasta = 0.0
+_ultimo_aviso_caido = 0.0
+
 # Quién resuelve correo -> id de usuario. Lo fija app_chat al registrar el blueprint.
 resolver_uid = None
 
@@ -130,11 +140,20 @@ def sesion_revocada(uid, sid, av, nacida=None) -> bool:
         return True
 
 
+def _anotar_correo_caido():
+    """Durante unos segundos no se vuelve a preguntar: así el chat no se frena esperando al correo."""
+    global _correo_caido_hasta
+    _correo_caido_hasta = time.time() + REINTENTO_SIN_CORREO_SEG
+    return CAIDO
+
+
 def _revalidar_con_correo(correo: str, sid: str):
-    """True/False según el correo; None si no se pudo saber (se trata como no válida)."""
+    """True/False según el correo; CAIDO si el correo no responde; None si no se pudo saber."""
     base = _correo_url()
     if not base or not sid or not correo:
         return None
+    if time.time() < _correo_caido_hasta:
+        return CAIDO
     try:
         import requests as _rq
 
@@ -144,11 +163,27 @@ def _revalidar_con_correo(correo: str, sid: str):
             headers={"X-Notif-Secret": os.getenv("NOTIF_SECRET", "")},
             timeout=4,
         )
-        if r.status_code != 200:
-            return None
+    except Exception:
+        return _anotar_correo_caido()
+    if r.status_code >= 500:
+        return _anotar_correo_caido()
+    if r.status_code != 200:
+        return None
+    try:
         return bool((r.json() or {}).get("valida"))
     except Exception:
         return None
+
+
+def _en_gracia(validado_hasta) -> bool:
+    """¿Sigue dentro del margen una sesión cuya última comprobación correcta venció en `validado_hasta`?"""
+    try:
+        ultima_buena = float(validado_hasta or 0) - REVALIDAR_SEG
+    except (TypeError, ValueError):
+        return False
+    if GRACIA_SIN_CORREO_SEG <= 0 or ultima_buena <= 0:
+        return False
+    return time.time() - ultima_buena <= GRACIA_SIN_CORREO_SEG
 
 
 def sesion_central_valida() -> bool:
@@ -174,6 +209,15 @@ def sesion_central_valida() -> bool:
         return False
     if time.time() > float(session.get("validado_hasta") or 0):
         ok = _revalidar_con_correo(session.get("usuario_correo", ""), sid)
+        if ok == CAIDO:
+            if _en_gracia(session.get("validado_hasta")):
+                global _ultimo_aviso_caido
+                if time.time() - _ultimo_aviso_caido > 300:
+                    _ultimo_aviso_caido = time.time()
+                    print("[chat] CORREO_NO_RESPONDE: las sesiones ya validadas siguen dentro del margen "
+                          "(%s s)" % GRACIA_SIN_CORREO_SEG, file=sys.stderr)
+                return True
+            ok = None
         if ok is None:
             print(
                 "[chat] SESION_NO_REVALIDABLE usuario=%s sid=%s: el correo no responde; "

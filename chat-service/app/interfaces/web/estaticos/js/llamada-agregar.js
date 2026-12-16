@@ -45,9 +45,9 @@
     modal.innerHTML =
       '<div class="agregar-caja" onclick="event.stopPropagation()">' +
       '  <div class="agregar-titulo">Agregar a la llamada</div>' +
-      '  <div class="agregar-aviso">La llamada pasará a ser grupal: se avisará a ' +
+      '  <div class="agregar-aviso">' + (opciones.aviso ? escapar(opciones.aviso) : 'La llamada pasará a ser grupal: se avisará a ' +
            (opciones.otro && opciones.otro.nombre ? escapar(opciones.otro.nombre) : 'la otra persona') +
-      '     y a quien elijas.</div>' +
+      '     y a quien elijas.') + '</div>' +
       '  <input id="agregarBuscar" class="agregar-buscar" placeholder="Buscar persona…" autocomplete="off">' +
       '  <div id="agregarLista" class="agregar-lista"><div class="agregar-cargando">Cargando…</div></div>' +
       '  <button class="agregar-cancelar">Cancelar</button>' +
@@ -71,10 +71,10 @@
       // Fuera quien ya está en la llamada: ofrecerlos solo confunde.
       // El buscador del chat ya no se devuelve a sí mismo; basta con quitar a quien está al
       // otro lado de esta llamada.
-      const fuera = new Set([String(opciones.otro && opciones.otro.id)]);
+      const fuera = new Set([String(opciones.otro && opciones.otro.id)].concat((opciones.yaDentro || []).map(String)));
       const util = lista.filter((p) => !fuera.has(String(p.id)));
       if (!util.length) {
-        caja.innerHTML = '<div class="agregar-cargando">Nadie más que añadir</div>';
+        caja.innerHTML = '<div class="agregar-cargando">' + (busqueda ? 'Nadie más que añadir' : 'Escribe un nombre para buscar') + '</div>';
         return;
       }
       caja.innerHTML = '';
@@ -82,6 +82,8 @@
         const fila = document.createElement('button');
         fila.className = 'agregar-persona';
         fila.textContent = p.nombre || p.name || p.username || ('Usuario ' + p.id);
+        // 12/11/2026: hay cuentas con el mismo nombre (p. ej. la de administración); el correo las distingue
+        if (p.email) { const c = document.createElement('span'); c.className = 'agregar-correo'; c.textContent = p.email; fila.appendChild(c); }
         fila.onclick = () => invitar(p);
         caja.appendChild(fila);
       }
@@ -90,10 +92,9 @@
     function invitar(persona) {
       // La sala nueva: id irrepetible, como las que ya crea el chat para las grupales.
       const roomId = 'conf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 11);
-      const invitados = [
-        { id: opciones.otro.id, nombre: opciones.otro.nombre || '' },
-        { id: persona.id, nombre: persona.nombre || persona.name || '' },
-      ];
+      const nueva = { id: persona.id, nombre: persona.nombre || persona.name || '' };
+      // sin «otro» (conferencia ya en marcha) solo se invita a la persona elegida
+      const invitados = opciones.otro ? [{ id: opciones.otro.id, nombre: opciones.otro.nombre || '' }, nueva] : [nueva];
       cerrar();
       opciones.alInvitar(roomId, invitados, persona);
     }

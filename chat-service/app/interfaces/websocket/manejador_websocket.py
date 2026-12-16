@@ -181,8 +181,11 @@ def crear_socketio(app, redis_url: Optional[str] = None) -> SocketIO:
     # para evitar ruido en stderr (ej: "socket shutdown error: Bad file descriptor")
     import os
     es_produccion = os.environ.get('FLASK_ENV') == 'production'
-    sio_logger = not es_produccion
-    eio_logger = not es_produccion
+    # El registro detallado escribe cada paquete, con el contenido de los mensajes:
+    # queda apagado siempre, salvo que se pida de forma expresa para un diagnostico.
+    _detalle = os.environ.get('CHAT_SOCKETIO_REGISTRO_DETALLADO') == '1'
+    sio_logger = _detalle and not es_produccion
+    eio_logger = _detalle and not es_produccion
 
     # [A-6] Origenes permitidos para Socket.IO. Antes era "*" CON credenciales: desde
     # cualquier web se podia abrir un socket con la sesion de quien la visitara y leer
@@ -503,7 +506,9 @@ def emitir_mensaje_nuevo(conversacion_id: int, mensaje_data: Dict[str, Any]):
             'ts': int(datetime.now().timestamp() * 1000),
             'type': mensaje_data.get('tipo') or mensaje_data.get('type', 'text'),
             'gif_url': mensaje_data.get('gif_url'),
-            'nombre': nombre_remitente
+            'nombre': nombre_remitente,
+            # T-60: a qué mensaje responde, para pintar la cita en vivo sin recargar
+            'r': mensaje_data.get('respuesta_a_id') or mensaje_data.get('reply_to_id')
         }
         # [M-07] Nunca el contenido del mensaje en los registros: solo id, remitente, sala y tamano.
         logger.debug("[WebSocket] msg id=%s remitente=%s sala=%s bytes=%s",

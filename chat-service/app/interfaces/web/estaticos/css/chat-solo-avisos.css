@@ -1,0 +1,13 @@
+/* Grupos de solo avisos (15/12/2026) */
+.mq-solo-avisos { display: flex; align-items: center; gap: .5rem; justify-content: center; padding: .85rem 1rem;
+    margin: .5rem; border-radius: 8px; background: var(--mq-fondo-suave, #f3f2f1); color: var(--mq-texto-suave, #605e5c);
+    font-size: .9rem; }
+.mq-solo-avisos[hidden] { display: none; }
+.mq-solo-avisos i { color: var(--mq-acento, #6264a7); }
+/* Conferencia grande en curso: aviso «Unirse» (15/12/2026) */
+.mq-conf-grande { display: flex; align-items: center; gap: .6rem; padding: .6rem 1rem; margin: .5rem;
+    border-radius: 8px; background: #e8ebfa; color: #33344a; font-size: .9rem; }
+.mq-conf-grande[hidden] { display: none; }
+.mq-conf-grande i { color: #5b5fc7; }
+.mq-conf-grande span { flex: 1; }
+.mq-conf-grande button { border: 0; border-radius: 6px; padding: .35rem 1rem; background: #5b5fc7; color: #fff; font-weight: 600; cursor: pointer; }

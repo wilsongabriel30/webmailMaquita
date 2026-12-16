@@ -1,0 +1,25 @@
+/* T-111 · Conferencia: modo «foco en quien habla» para pantallas pequenas (laptops de gerencia).
+ * Cuando hay 3+ participantes, no se comparte pantalla y la ventana es chica (o el usuario lo pide),
+ * el mosaico se vuelve: protagonista grande al centro y los demas en una tira pequena.
+ * El protagonista lo elige chat-conferencia-foco.js (quien habla, con dwell para que no salte).
+ * No toca nada mas de la conferencia. El aro de «hablando» (T-101) sigue funcionando igual. */
+.vc-grid.modo-foco {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 10px;
+}
+.vc-grid.modo-foco .tile { aspect-ratio: auto; min-height: 0; }
+.vc-grid.modo-foco .tile.protagonista {
+    flex: 1 1 100%;
+    height: 62vh;
+    min-height: 220px;
+    order: 0;
+}
+.vc-grid.modo-foco .tile:not(.protagonista) {
+    flex: 0 0 150px;
+    height: 104px;
+    order: 1;
+}
+/* El boton que inyecta el modulo para alternar mosaico/foco a mano. */
+.vc-controls .btn-foco.activo { background: #2563eb; }

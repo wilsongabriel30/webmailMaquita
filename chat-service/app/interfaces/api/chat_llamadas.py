@@ -167,12 +167,31 @@ def registrar_llamada_historial():
         db_session = gestor.session()
         g.db_session_chat = db_session
 
+    # Historial coherente web+celular: identificador unico y origen; no duplicar si ambos
+    # extremos registran la misma llamada.
+    llamada_id = (datos.get('llamada_id') or '').strip()[:80] or None
+    origen = (datos.get('origen') or 'web').strip()[:20]
+    if llamada_id:
+        ya = db_session.execute(_text("SELECT 1 FROM chat_llamadas WHERE llamada_id = :lid LIMIT 1"),
+                                {'lid': llamada_id}).fetchone()
+        if ya:
+            return jsonify({'exito': True, 'duplicado': True}), 200
     db_session.execute(_text("""
-        INSERT INTO chat_llamadas (room, tipo, caller_id, callee_id, conversation_id, estado, duracion_segundos)
-        VALUES (:room, :tipo, :caller, :callee, :conv, :estado, :dur)
+        INSERT INTO chat_llamadas (room, tipo, caller_id, callee_id, conversation_id, estado, duracion_segundos, llamada_id, origen)
+        VALUES (:room, :tipo, :caller, :callee, :conv, :estado, :dur, :lid, :origen)
+        ON CONFLICT (llamada_id) WHERE llamada_id IS NOT NULL DO NOTHING
     """), {'room': room, 'tipo': tipo, 'caller': usuario_id, 'callee': peer_id,
-           'conv': conversation_id, 'estado': estado, 'dur': duracion})
+           'conv': conversation_id, 'estado': estado, 'dur': duracion, 'lid': llamada_id, 'origen': origen})
     db_session.commit()
+
+    # 13/11/2026: además del historial, dejar la tarjeta de llamada en el hilo (type:"call").
+    if conversation_id:
+        try:
+            from interfaces.api import llamada_mensaje
+            llamada_mensaje.registrar_en_hilo(db_session, conversation_id, usuario_id, peer_id,
+                                              tipo, estado, duracion, llamada_id)
+        except Exception as _e_lm:
+            print(f'[llamada-mensaje] {_e_lm}')
 
     # Llamada perdida -> aviso en el CHAT (no en la campanita). Se empuja al room
     # del destinatario para que el badge del chat se actualice en vivo (toast opcional).
@@ -222,7 +241,7 @@ def historial_llamadas():
         SELECT l.id, l.tipo, l.estado, l.caller_id, l.callee_id, l.conversation_id,
                l.duracion_segundos, l.creado_en,
                u.id AS otro_id, u.full_name, u.username,
-               u.profile_picture, t.foto_perfil
+               u.profile_picture, t.foto_perfil, u.email, l.llamada_id, l.origen
         FROM chat_llamadas l
         LEFT JOIN usuarios u
                ON u.id = CASE WHEN l.caller_id = :uid THEN l.callee_id ELSE l.caller_id END
@@ -236,18 +255,34 @@ def historial_llamadas():
     for f in filas:
         es_saliente = f[3] == usuario_id
         otro_nombre = f[9] or f[10] or ('Conferencia' if f[1] == 'conferencia' else 'Usuario')
+        _RESULTADO = {'completada': 'contestada', 'sin_respuesta': 'perdida',
+                      'rechazada': 'rechazada', 'cancelada': 'cancelada'}
+        _creado = None
+        if f[7]:
+            _c = f[7]
+            if _c.tzinfo is None:
+                import datetime as _dth
+                _c = _c.replace(tzinfo=_dth.timezone(_dth.timedelta(hours=-5)))
+            _creado = _c.isoformat()
         llamadas.append({
             'id': f[0],
+            'llamada_id': f[14],
+            'origen': f[15],
             'tipo': f[1],
+            'modo': f[1],
             'estado': f[2],
+            'resultado': _RESULTADO.get(f[2], f[2]),
             'direccion': 'saliente' if es_saliente else 'entrante',
+            'sentido': 'saliente' if es_saliente else 'entrante',
             'perdida': (not es_saliente) and f[2] in ('sin_respuesta', 'rechazada'),
             'conversation_id': f[5],
             'duracion_segundos': f[6] or 0,
-            'creado_en': f[7].isoformat() if f[7] else None,
+            'duracion_s': f[6] or 0,
+            'creado_en': _creado,
             'otro': {
                 'id': f[8],
                 'nombre': otro_nombre,
+                'correo': f[13],
                 'foto': obtener_foto_usuario_con_fallback(f[11], f[12]) if f[8] else None
             }
         })

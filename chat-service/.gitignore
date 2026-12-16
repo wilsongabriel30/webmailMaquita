@@ -1,3 +1,7 @@
 .env
 __pycache__/
 *.pyc
+
+# 16/12/2026: galería de GIF (20 GB, se restaura con restaurar_gifs.py) y URL privada del canal de avisos
+app/interfaces/web/estaticos/gifs/
+avisos_canal_url.txt

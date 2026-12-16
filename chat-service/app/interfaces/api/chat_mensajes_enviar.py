@@ -33,6 +33,16 @@ def enviar_mensaje(conversacion_id: int):
             datos = {
                 'contenido': request.form.get('content', '') or request.form.get('contenido', ''),
                 'tipo': request.form.get('message_type', 'document') or request.form.get('tipo', 'document'),
+                # Idempotencia y hora de escritura también por multipart (app Android)
+                'client_id': (request.form.get('client_id') or request.form.get('cliente_id')
+                              or request.form.get('t') or request.form.get('clientId')),
+                'escrito_en': (request.form.get('escrito_en') or request.form.get('written_at')
+                               or request.form.get('escritoEn')),
+                'respuesta_a': request.form.get('respuesta_a') or request.form.get('reply_to_id'),
+                # Nota de voz (T-NV): duracion en segundos y onda para dibujar barritas.
+                'duracion': (request.form.get('duracion') or request.form.get('duration')
+                             or request.form.get('audio_duration')),
+                'waveform': request.form.get('waveform') or request.form.get('onda'),
             }
             archivos = request.files.getlist('files')
         else:
@@ -45,9 +55,14 @@ def enviar_mensaje(conversacion_id: int):
                 'mensaje': 'Datos no proporcionados'
             }), 400
 
+        # Idempotencia (app Android): identificador de cliente del cuerpo (= `t` del canal
+        # en vivo). La deduplicación durable la hace el servicio por chat_messages.client_id.
+        from interfaces.api import idempotencia_rest
+        client_id = idempotencia_rest.leer_client_id(datos)
+
         # Si hay archivos adjuntos: chat_mensajes_enviar_archivos.py (partido el 28/08/2026)
         if archivos:
-            return enviar_con_archivos(conversacion_id, datos, archivos)
+            return enviar_con_archivos(conversacion_id, datos, archivos, client_id)
 
         # Aceptar 'contenido' o 'content' para compatibilidad con frontend
         contenido = (datos.get('contenido') or datos.get('content', '')).strip()
@@ -72,7 +87,8 @@ def enviar_mensaje(conversacion_id: int):
             remitente_id=usuario_id,
             contenido=contenido,
             tipo=tipo_mensaje,
-            respuesta_a_id=datos.get('respuesta_a') or datos.get('reply_to_id')
+            respuesta_a_id=datos.get('respuesta_a') or datos.get('reply_to_id'),
+            client_id=client_id
         )
 
         # T-49: la hora en que se escribio (puede venir de la cola del equipo, si se
@@ -84,6 +100,16 @@ def enviar_mensaje(conversacion_id: int):
             if hora_original.guardar(g.get('db_session_chat') or obtener_gestor().session(),
                                      _msg.get('id'), escrito_en):
                 _msg['escrito_en'] = hora_original.para_mostrar(escrito_en)
+
+        # Mensajes temporales: si la conversación tiene temporizador, sellar caducidad.
+        if resultado.exito and resultado.datos:
+            from interfaces.api import chat_temporales
+            _mt = resultado.datos.get('mensaje') or {}
+            _exp = chat_temporales.marcar_al_enviar(
+                g.get('db_session_chat') or obtener_gestor().session(),
+                conversacion_id, _mt.get('id'), _mt.get('creado_en'))
+            if _exp:
+                _mt['expira_en'] = _exp
 
         # Emitir via WebSocket si fue exitoso
         if resultado.exito and resultado.datos:

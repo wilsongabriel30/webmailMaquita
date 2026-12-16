@@ -86,6 +86,11 @@ def admin_listar_conversaciones():
     usuario_id = obtener_usuario_id()
     if not _es_master(usuario_id):
         return jsonify({"exito": False, "error": "Solo administradores"}), 403
+    from interfaces.api import auditoria_admin_chat as _aud
+    if not _aud.registrar(usuario_id, 'listar_conversaciones', None, 'con filtro' if (request.args.get('q') or '').strip() else None,
+                          request.headers.get('X-Real-IP', request.remote_addr),
+                          request.headers.get('User-Agent')):
+        return jsonify({"exito": False, "error": "No se pudo registrar el acceso"}), 503
     q = (request.args.get("q") or "").strip()
     ses = g.get("db_session_chat")
     if not ses:
@@ -123,6 +128,11 @@ def admin_mensajes_conversacion(conversacion_id):
     usuario_id = obtener_usuario_id()
     if not _es_master(usuario_id):
         return jsonify({"exito": False, "error": "Solo administradores"}), 403
+    from interfaces.api import auditoria_admin_chat as _aud
+    if not _aud.registrar(usuario_id, 'leer_mensajes', conversacion_id, None,
+                          request.headers.get('X-Real-IP', request.remote_addr),
+                          request.headers.get('User-Agent')):
+        return jsonify({"exito": False, "error": "No se pudo registrar el acceso"}), 503
     ses = g.get("db_session_chat")
     if not ses:
         ses = obtener_gestor().session(); g.db_session_chat = ses

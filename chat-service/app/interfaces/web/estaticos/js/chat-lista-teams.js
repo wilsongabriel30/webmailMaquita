@@ -146,9 +146,14 @@
             boton.innerHTML = fav ? '★' : '☆';
 
             // los filtros del punto 2
-            var visible = (filtro === 'todos')
+            // 03/12: respetar también el texto del buscador (antes reaparecían todas las conversaciones)
+            var cajaB = document.getElementById('searchConversations');
+            var qb = cajaB ? cajaB.value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() : '';
+            var nomB = (fila.dataset.convName || fila.textContent || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+            var coincide = !qb || qb.split(/\s+/).every(function (p) { return nomB.indexOf(p) >= 0; });
+            var visible = coincide && ((filtro === 'todos')
                 || (filtro === 'no_leido' && sinLeer)
-                || (filtro === 'reuniones' && esDeReunion(fila));
+                || (filtro === 'reuniones' && esDeReunion(fila)));
             fila.style.display = visible ? '' : 'none';
             if (!visible) return;
             (fav ? arriba : abajo).push(fila);

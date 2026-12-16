@@ -68,54 +68,85 @@
     }
     window.cargarArchivadas = cargarArchivadas;
 
-    let _searchContactosTimer = null;
+    // 03/12, pedido de dirección: en la lista del chat salen TODOS los compañeros activos, aunque no
+    // haya conversación: debajo de las conversaciones, primero los de MI SEDE y luego los demás.
+    // El buscador filtra conversaciones y compañeros sin tildes y por palabras sueltas
+    // («maria balarezo» encuentra a «MARIA BELEN BALAREZO ARCOS»). Las conversaciones siguen arriba,
+    // la más reciente primero (al escribirle a alguien, sube a las conversaciones).
+    let _companeros = null, _companerosEn = 0, _cargandoCompaneros = null;
+    const _sinTilde = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    function _coincide(texto, q) {
+        if (!q) return true;
+        const t = _sinTilde(texto);
+        return q.split(/\s+/).every(p => t.includes(p));
+    }
+    async function cargarCompaneros() {
+        if (_companeros && Date.now() - _companerosEn < 10 * 60 * 1000) return _companeros;
+        if (_cargandoCompaneros) return _cargandoCompaneros;
+        _cargandoCompaneros = (async () => {
+            try {
+                const r = await fetch('/api/chat/companeros?limit=500');
+                const d = await r.json();
+                if (d && (d.success || d.exito)) { _companeros = d.users || d.usuarios || []; _companerosEn = Date.now(); }
+            } catch (e) { console.error('companeros:', e); }
+            _cargandoCompaneros = null;
+            return _companeros || [];
+        })();
+        return _cargandoCompaneros;
+    }
+    function _qActual() {
+        const caja = document.getElementById('searchConversations');
+        return _sinTilde(((caja && caja.value) || '').trim());
+    }
     function filterConversations(query) {
-        const q = (query || '').trim().toLowerCase();
-        // Filtrar conversaciones existentes por nombre
+        const q = _sinTilde((query || '').trim());
         document.querySelectorAll('#conversationsList .conversation-item').forEach(item => {
             if (item.closest('#contactosBusqueda')) return;
             const nameEl = item.querySelector('.conversation-name');
-            const name = nameEl ? nameEl.textContent.toLowerCase() : '';
-            item.style.display = name.includes(q) ? 'flex' : 'none';
+            const name = (nameEl ? nameEl.textContent : '') + ' ' + (item.dataset.convName || '');
+            item.style.display = _coincide(name, q) ? '' : 'none';
         });
-        // Quitar seccion previa de companeros
+        pintarCompaneros(q);
+        if (!_companeros) cargarCompaneros().then(() => pintarCompaneros(_qActual()));
+    }
+    function pintarCompaneros(q) {
+        const cont = document.getElementById('conversationsList');
+        if (!cont) return;
         const prev = document.getElementById('contactosBusqueda');
         if (prev) prev.remove();
-        if (q.length < 2) return;
-        // Buscar companeros (con debounce) y mostrarlos abajo, como WhatsApp
-        clearTimeout(_searchContactosTimer);
-        _searchContactosTimer = setTimeout(function(){ buscarCompanerosEnLista(query); }, 300);
+        if (!_companeros || !_companeros.length) return;
+        let yaConvers = new Set();
+        try { yaConvers = new Set((conversations || []).filter(c => c.other_user).map(c => c.other_user.id)); } catch (e) { }
+        const lista = _companeros.filter(u => !yaConvers.has(u.id) &&
+            _coincide([u.name, u.email, u.sede, u.department].filter(Boolean).join(' '), q));
+        if (!lista.length) return;
+        const mia = lista.filter(u => u.misma_sede), otras = lista.filter(u => !u.misma_sede);
+        const fila = function (u) {
+            const ini = getInitials(u.name);
+            const av = u.photo
+                ? '<img src="' + u.photo + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';"><span class="avatar-initials" style="display:none;">' + ini + '</span>'
+                : '<span class="avatar-initials">' + ini + '</span>';
+            const nm = escapeHtml(u.name).replace(/'/g, "\\'");
+            const detalle = [u.sede, u.department].filter(Boolean).join(' · ') || 'Iniciar chat';
+            return '<div class="conversation-item" onclick="startDirectChat(' + u.id + ', \'' + nm + '\')">' +
+                '<div class="conversation-avatar">' + av + '</div>' +
+                '<div class="conversation-info">' +
+                '<div class="conversation-name">' + escapeHtml(nombreCorto(u.name)) + '</div>' +
+                '<div class="conversation-preview">' + escapeHtml(detalle) + '</div>' +
+                '</div></div>';
+        };
+        let html = '';
+        if (mia.length) html += '<div class="search-section-title">Compañeros de tu sede (' + mia.length + ')</div>' + mia.map(fila).join('');
+        if (otras.length) html += '<div class="search-section-title">' + (mia.length ? 'Otras sedes' : 'Compañeros') + ' (' + otras.length + ')</div>' + otras.map(fila).join('');
+        const sec = document.createElement('div');
+        sec.id = 'contactosBusqueda';
+        sec.innerHTML = html;
+        cont.appendChild(sec);
     }
-
+    window.cargarCompaneros = cargarCompaneros;
     async function buscarCompanerosEnLista(query) {
-        try {
-            const r = await fetch('/api/chat/users/search?q=' + encodeURIComponent(query));
-            const d = await r.json();
-            const cont = document.getElementById('conversationsList');
-            const prev = document.getElementById('contactosBusqueda');
-            if (prev) prev.remove();
-            if (!d || !d.success || !d.users || !d.users.length) return;
-            // No duplicar a quienes ya tienen conversacion
-            const yaConvers = new Set((conversations || []).filter(c => c.other_user).map(c => c.other_user.id));
-            const nuevos = d.users.filter(u => !yaConvers.has(u.id));
-            if (!nuevos.length) return;
-            const sec = document.createElement('div');
-            sec.id = 'contactosBusqueda';
-            sec.innerHTML = '<div class="search-section-title">Compañeros</div>' + nuevos.map(function(u){
-                const ini = getInitials(u.name);
-                const av = u.photo
-                    ? '<img src="' + u.photo + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';"><span class="avatar-initials" style="display:none;">' + ini + '</span>'
-                    : '<span class="avatar-initials">' + ini + '</span>';
-                const nm = escapeHtml(u.name).replace(/'/g, "\\'");
-                return '<div class="conversation-item" onclick="startDirectChat(' + u.id + ', \'' + nm + '\')">' +
-                    '<div class="conversation-avatar">' + av + '</div>' +
-                    '<div class="conversation-info">' +
-                    '<div class="conversation-name">' + escapeHtml(nombreCorto(u.name)) + '</div>' +
-                    '<div class="conversation-preview">' + escapeHtml(u.department || 'Iniciar chat') + '</div>' +
-                    '</div></div>';
-            }).join('');
-            cont.appendChild(sec);
-        } catch (e) { console.error('buscar companeros:', e); }
+        await cargarCompaneros();
+        pintarCompaneros(_sinTilde((query || '').trim()));
     }
     window.buscarCompanerosEnLista = buscarCompanerosEnLista;
 

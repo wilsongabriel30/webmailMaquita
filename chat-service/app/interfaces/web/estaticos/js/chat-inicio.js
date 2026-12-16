@@ -39,7 +39,7 @@
         setInterval(updateUserPresence, 120000); // 2 minutos
 
         // Actualizar estado de presencia de otros usuarios cada 30 segundos
-        setInterval(updateOtherUsersPresence, 30000); // 30 segundos
+        setInterval(function () { if (!document.hidden) updateOtherUsersPresence(); }, 120000); // 01/12: era 30 s y repintaba la lista entera (parpadeo); la presencia al instante llega por el socket
 
         // Habilitar/deshabilitar botón de enviar
         document.getElementById('messageInput').addEventListener('input', function() {

@@ -82,7 +82,7 @@
 .chat-messages .message { position: relative; }
 .mq-barra-reacciones {
     position: absolute; top: -16px; display: none; gap: 2px; background: #fff; border: 1px solid #e1dfdd;
-    border-radius: 20px; padding: 3px 6px; box-shadow: 0 4px 14px rgba(0,0,0,.12); z-index: 5;
+    border-radius: 20px; padding: 3px 6px; box-shadow: 0 4px 14px rgba(0,0,0,.12); z-index: 30; align-items: center;
 }
 .chat-messages .message:hover .mq-barra-reacciones { display: flex; }
 .chat-messages .message.received .mq-barra-reacciones { left: 44px; }
@@ -159,3 +159,124 @@
 .mq-adjunto-datos small { color: #616161; }
 .mq-adjunto-enviar { border: 0; background: #0060A0; color: #fff; border-radius: 16px; padding: 5px 14px; cursor: pointer; }
 .mq-adjunto-quitar { border: 0; background: transparent; font-size: 20px; color: #616161; cursor: pointer; line-height: 1; }
+
+
+/* ---- Barra flotante: boton "Mas opciones" (...) y separador, al estilo Teams (12/11/2026) ---- */
+.mq-barra-reacciones .mq-br-sep { width: 1px; align-self: stretch; background: #e1dfdd; margin: 3px 3px; }
+.mq-barra-reacciones .mq-br-opciones { font-size: 14px; color: #616161; }
+.mq-barra-reacciones .mq-br-opciones:hover { background: #f3f2f1; }
+
+/* ---- Menu "Mas opciones" del mensaje (Responder / Copiar vinculo / Editar / Eliminar) ---- */
+.mq-menu-mensaje {
+    position: fixed; z-index: 100050; background: #fff; border: 1px solid #e1dfdd; border-radius: 10px;
+    padding: 5px; min-width: 182px; box-shadow: 0 8px 28px rgba(0,0,0,.18);
+}
+.mq-menu-mensaje button {
+    display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent;
+    padding: 8px 12px; border-radius: 7px; font-size: 13.5px; color: #242424; cursor: pointer; text-align: left;
+}
+.mq-menu-mensaje button:hover { background: #f3f2f1; }
+.mq-menu-mensaje button i { width: 16px; text-align: center; color: #616161; }
+.mq-menu-mensaje button.mq-peligro, .mq-menu-mensaje button.mq-peligro i { color: #c4314b; }
+
+@media (prefers-color-scheme: dark) {
+    .mq-menu-mensaje { background: #292929; border-color: #3d3d3d; }
+    .mq-menu-mensaje button { color: #f3f2f1; }
+    .mq-menu-mensaje button:hover { background: #3d3d3d; }
+    .mq-menu-mensaje button i { color: #c8c6c4; }
+}
+
+
+/* ---- Selector de emojis MAS completo (el + de la barra) y animacion de reaccion (12/11/2026) ---- */
+.reaction-picker.mq-picker {
+    position: absolute; top: -6px; z-index: 40; background: #fff; border: 1px solid #e1dfdd;
+    border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.18); padding: 8px;
+}
+.chat-messages .message.received .reaction-picker.mq-picker { left: 44px; }
+.chat-messages .message.sent .reaction-picker.mq-picker { right: 8px; }
+.mq-picker-grid {
+    display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px;
+    width: 296px; max-width: 78vw; max-height: 184px; overflow-y: auto;
+}
+.mq-picker-item {
+    border: 0; background: transparent; font-size: 20px; line-height: 1; padding: 5px;
+    border-radius: 8px; cursor: pointer; transition: transform .08s, background .12s;
+}
+.mq-picker-item:hover { background: #f3f2f1; transform: scale(1.22); }
+
+/* emoji que "vuela" al reaccionar: indica la reaccion con movimiento */
+.mq-react-fly {
+    position: fixed; z-index: 100060; font-size: 26px; pointer-events: none; user-select: none;
+    animation: mqReactFly .95s ease-out forwards; will-change: transform, opacity;
+}
+@keyframes mqReactFly {
+    0%   { transform: translateY(0) scale(.4); opacity: 0; }
+    22%  { transform: translateY(-6px) scale(1.35); opacity: 1; }
+    60%  { transform: translateY(-36px) scale(1.1); opacity: 1; }
+    100% { transform: translateY(-66px) scale(.9); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .mq-react-fly { animation-duration: .4s; }
+    .mq-picker-item { transition: none; }
+}
+@media (prefers-color-scheme: dark) {
+    .reaction-picker.mq-picker { background: #292929; border-color: #3d3d3d; }
+    .mq-picker-item:hover { background: #3d3d3d; }
+}
+
+
+/* ---- Reenviar: selector de conversacion destino (12/11/2026) ---- */
+.mq-reenviar-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 100055;
+    display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh;
+}
+.mq-reenviar-caja {
+    background: #fff; width: min(420px, 94vw); max-height: 70vh; border-radius: 14px;
+    display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.35);
+}
+.mq-reenviar-cab { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid #eee; }
+.mq-reenviar-x { border: 0; background: transparent; font-size: 22px; line-height: 1; color: #616161; cursor: pointer; }
+.mq-reenviar-buscar { border: 0; border-bottom: 1px solid #eee; padding: 10px 16px; font-size: 14px; outline: none; }
+.mq-reenviar-lista { overflow-y: auto; padding: 6px; }
+.mq-reenviar-item {
+    display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent;
+    padding: 8px 10px; border-radius: 8px; cursor: pointer; text-align: left; font-size: 14px; color: #242424;
+}
+.mq-reenviar-item:hover { background: #f3f2f1; }
+.mq-reenviar-ini {
+    width: 34px; height: 34px; border-radius: 50%; background: #0060A0; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; flex: 0 0 34px;
+}
+.mq-reenviar-nom { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mq-reenviar-vacio { padding: 18px; text-align: center; color: #8a8886; font-size: 13px; }
+@media (prefers-color-scheme: dark) {
+    .mq-reenviar-caja { background: #292929; }
+    .mq-reenviar-cab, .mq-reenviar-buscar { border-color: #3d3d3d; }
+    .mq-reenviar-buscar { background: #292929; color: #f3f2f1; }
+    .mq-reenviar-item { color: #f3f2f1; }
+    .mq-reenviar-item:hover { background: #3d3d3d; }
+}
+
+
+/* ---- Etiqueta "Reenviado" en el mensaje (T-120, estilo Teams) ---- */
+.mq-reenviado {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-style: italic; color: #616161;
+    margin: 0 0 3px; line-height: 1.2;
+}
+.mq-reenviado i { font-size: 11px; opacity: .8; }
+.message.sent .mq-reenviado { color: rgba(255,255,255,.85); }
+@media (prefers-color-scheme: dark) {
+    .mq-reenviado { color: #adadad; }
+    .message.sent .mq-reenviado { color: rgba(255,255,255,.85); }
+}
+
+/* Fluent oscuro se activa por CLASE, no siempre por prefers-color-scheme (T-120) */
+html.mq-fluent-oscuro .mq-reenviado { color: #adadad; }
+html.mq-fluent-oscuro .message.sent .mq-reenviado { color: rgba(255,255,255,.85); }
+
+
+/* T-116 Fase 3 (13/11/2026): mensaje en la bandeja de salida (escrito sin conexión).
+   Se ve atenuado con un relojito hasta que la cola lo envía y pasa a ✓. */
+.message-encolado { opacity: .72; }
+.message-encolado .message-status i.fa-clock { font-size: .8em; }

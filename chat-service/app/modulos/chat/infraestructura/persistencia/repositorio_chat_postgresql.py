@@ -383,6 +383,32 @@ class RepositorioMensajePostgreSQL(RepositorioMensaje):
         modelos = query.order_by(desc(ModeloMensaje.created_at)).limit(limite).all()
         return [self._a_entidad(m) for m in modelos]
 
+    def obtener_mensajes_despues_de(
+        self,
+        conversacion_id: int,
+        despues_de_id: Optional[int] = None,
+        despues_de_timestamp=None,
+        limite: int = 200,
+    ) -> List[Mensaje]:
+        """Mensajes POSTERIORES a un id (o a una marca de tiempo en ms), en orden
+        ascendente. Para la sincronización tras reconexión (sync_chat). Es de solo
+        lectura: no marca entregado ni leído."""
+        query = self._session.query(ModeloMensaje).options(
+            joinedload(ModeloMensaje.media)
+        ).filter_by(conversation_id=conversacion_id)
+        if despues_de_id:
+            query = query.filter(ModeloMensaje.id > despues_de_id)
+        elif despues_de_timestamp:
+            try:
+                corte = datetime.fromtimestamp(
+                    float(despues_de_timestamp) / 1000.0, tz=timezone.utc
+                ).replace(tzinfo=None)
+                query = query.filter(ModeloMensaje.created_at > corte)
+            except (ValueError, TypeError):
+                pass
+        modelos = query.order_by(ModeloMensaje.id.asc()).limit(limite).all()
+        return [self._a_entidad(m) for m in modelos]
+
     def crear(self, mensaje: Mensaje) -> Mensaje:
         modelo = ModeloMensaje(
             public_id=mensaje.public_id,

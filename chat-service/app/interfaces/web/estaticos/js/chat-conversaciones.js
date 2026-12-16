@@ -93,5 +93,10 @@
                 </div>
             `;
         }).join('');
+        // 03/12: tras repintar la lista, vuelven los compañeros por sede y se respeta la búsqueda activa
+        try {
+            const _qb = document.getElementById('searchConversations');
+            if (typeof window.filterConversations === 'function') window.filterConversations(_qb ? _qb.value : '');
+        } catch (e) { }
     }
 

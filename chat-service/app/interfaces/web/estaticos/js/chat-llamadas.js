@@ -9,6 +9,18 @@
 (function () {
     'use strict';
 
+    // El timbre vive en chat-timbre.js; si la página no lo cargó, se trae desde la misma carpeta.
+    if (!window.ChatTimbre) {
+        try {
+            const yo = document.currentScript;
+            if (yo && yo.src) {
+                const t = document.createElement('script');
+                t.src = yo.src.replace(/chat-llamadas\.js.*$/, 'chat-timbre.js?v=20261125-1');
+                document.head.appendChild(t);
+            }
+        } catch (e) { /* sin timbre */ }
+    }
+
     const Q = new URLSearchParams(location.search);
     const EN_MARCO_FARO = Q.get('marco') === 'faro';
     const estado = { socket: null, timbre: null, timbreIntervalo: null, timeout: null, popupLlamada: null, popupConf: null };
@@ -55,10 +67,10 @@
             '&conv=' + encodeURIComponent(convId || '');
         abrirVentana(url, 'maquita_llamada', 'width=1020,height=720,menubar=no,toolbar=no,location=no,status=no', 'popupLlamada');
     };
-    window.abrirVentanaConferencia = function (role, roomId, roomName, convId, tipo) {
+    window.abrirVentanaConferencia = function (role, roomId, roomName, convId, tipo, extra) {   // extra: p. ej. '&grande=1' (15/12/2026)
         const url = '/chat/conferencia?role=' + role + '&room=' + encodeURIComponent(roomId) +
             '&name=' + encodeURIComponent(roomName || 'Conferencia') + '&conv=' + encodeURIComponent(convId || '') +
-            (tipo === 'video' ? '&video=1' : '');   // T-15: videollamada grupal entra con camara
+            (tipo === 'video' ? '&video=1' : '') + (extra || '');   // T-15: videollamada grupal entra con camara
         abrirVentana(url, 'maquita_conferencia', 'width=1180,height=760,menubar=no,toolbar=no,location=no,status=no', 'popupConf');
     };
 
@@ -81,28 +93,12 @@
 
     // ---------- Timbre ----------
     function sonarTimbre() {
-        try {
-            const ctx = new (window.AudioContext || window.webkitAudioContext)();
-            estado.timbre = ctx;
-            const ring = function () {
-                if (!document.getElementById('chatIncomingModal')) { pararTimbre(); return; }
-                const t = ctx.currentTime;
-                [[0, 0.4], [0.55, 0.95]].forEach(function (seg) {
-                    [523.25, 659.25].forEach(function (f) {
-                        const o = ctx.createOscillator(), g = ctx.createGain();
-                        o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
-                        g.gain.setValueAtTime(0, t + seg[0]); g.gain.linearRampToValueAtTime(0.08, t + seg[0] + 0.03);
-                        g.gain.setValueAtTime(0.08, t + seg[1] - 0.05); g.gain.linearRampToValueAtTime(0, t + seg[1]);
-                        o.start(t + seg[0]); o.stop(t + seg[1] + 0.05);
-                    });
-                });
-            };
-            ring(); estado.timbreIntervalo = setInterval(ring, 3000);
-        } catch (e) { /* sin audio */ }
+        // En la app de escritorio suena el timbre propio de la app: aquí no se duplica.
+        if (esApp() || !window.ChatTimbre) return;
+        window.ChatTimbre.sonar(function () { return !!document.getElementById('chatIncomingModal'); });
     }
     function pararTimbre() {
-        if (estado.timbreIntervalo) { clearInterval(estado.timbreIntervalo); estado.timbreIntervalo = null; }
-        if (estado.timbre) { try { estado.timbre.close(); } catch (e) {} estado.timbre = null; }
+        if (window.ChatTimbre) { window.ChatTimbre.callar(); window.ChatTimbre.quitarAviso(); }
         if (estado.timeout) { clearTimeout(estado.timeout); estado.timeout = null; }
     }
     function cerrarModal() { const m = document.getElementById('chatIncomingModal'); if (m) m.remove(); pararTimbre(); }
@@ -125,6 +121,7 @@
         document.getElementById('chatIncomingAccept').onclick = function () { cerrarModal(); opts.aceptar(); };
         document.getElementById('chatIncomingReject').onclick = function () { cerrarModal(); opts.rechazar(); };
         sonarTimbre();
+        if (!esApp() && window.ChatTimbre) window.ChatTimbre.avisar(opts.titulo, opts.subtitulo);
         estado.timeout = setTimeout(function () { if (document.getElementById('chatIncomingModal')) { cerrarModal(); opts.rechazar(); } }, 30000);
     }
 
@@ -148,13 +145,19 @@
             if (!d) return;
             if (ocupado()) { s.emit('conference_reject', { room_id: d.room_id }); return; }
             mostrarEntrante({
-                titulo: d.room_name || 'Llamada grupal', subtitulo: (d.caller_name || 'Alguien') + ' inició una llamada del grupo · te invita a unirte',
+                titulo: d.room_name || 'Llamada grupal', subtitulo: (d.caller_name || 'Alguien') + ' inició una llamada del grupo · le invita a unirse',
                 avatar: d.avatar, icono: 'fa-users', textoAceptar: 'Unirse',
                 aceptar: function () { window.abrirVentanaConferencia('guest', d.room_id, d.room_name || 'Llamada grupal', d.conversation_id || '', d.tipo); },
                 rechazar: function () { s.emit('conference_reject', { room_id: d.room_id }); }
             });
         });
-        s.on('call_cancelled', cerrarModal);
+        s.on('call_cancelled', function (d) {
+            const sonaba = !!document.getElementById('chatIncomingModal');
+            cerrarModal();
+            if (!sonaba || !d) return;
+            if (d.motivo === 'contestada_en_otro_dispositivo') aviso('La llamada se contestó en otro de sus dispositivos.', 'info');
+            else if (d.motivo === 'rechazada_en_otro_dispositivo') aviso('La llamada se rechazó en otro de sus dispositivos.', 'info');
+        });
         s.on('call_hangup', function () { cerrarModal(); });
         s.on('conference_ended', function (d) { cerrarModal(); });
     }

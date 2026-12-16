@@ -1,0 +1,17 @@
+/* Sumar a alguien a la conferencia: buscador de personas y aviso de resultado (12/11/2026).
+   Valores propios para el aspecto anterior; con el tema nuevo mandan las reglas de chat-fluent-llamada.css. */
+.agregar-fondo { position: fixed; inset: 0; z-index: 100100; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
+.agregar-caja { width: 340px; max-width: 92vw; background: #201f1e; color: #fff; border: 1px solid #3b3a39; border-radius: 10px; padding: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+.agregar-titulo { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.agregar-aviso { font-size: 12px; color: #a19f9d; margin-bottom: 12px; line-height: 1.4; }
+.agregar-buscar { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 6px; border: 1px solid #3b3a39; background: #292827; color: #fff; font-size: 13px; margin-bottom: 8px; }
+.agregar-lista { max-height: 260px; overflow-y: auto; }
+.agregar-persona { display: block; width: 100%; text-align: left; padding: 9px 10px; border: none; background: none; color: #fff; font-size: 13px; border-radius: 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agregar-persona:hover { background: rgba(255,255,255,.12); }
+.agregar-cargando { padding: 12px 10px; font-size: 12px; color: #a19f9d; }
+.agregar-cancelar { width: 100%; margin-top: 10px; padding: 8px; border: none; border-radius: 6px; background: rgba(255,255,255,.12); color: #fff; font-size: 13px; cursor: pointer; }
+.agregar-cancelar:hover { background: rgba(255,255,255,.2); }
+.agregar-correo { display: block; font-size: 11px; opacity: .7; overflow: hidden; text-overflow: ellipsis; }
+.agregar-resultado { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 100095; max-width: 86vw; padding: 9px 16px; border-radius: 8px; background: #201f1e; color: #fff; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.35); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.agregar-resultado.visible { opacity: 1; }
+html.mq-fluent .agregar-resultado { font: var(--fl-cuerpo-1); color: var(--fl-texto-1); background: var(--fl-fondo-1); border: 1px solid var(--fl-trazo-3); border-radius: var(--fl-radio-medio); box-shadow: var(--fl-sombra-16); }

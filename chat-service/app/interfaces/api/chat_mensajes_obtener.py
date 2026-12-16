@@ -125,13 +125,36 @@ def obtener_mensajes(conversacion_id: int):
                       "chat_participants.cleared_at, ejecuta migrar_chat.py." % type(_e).__name__,
                       file=sys.stderr)
 
+        # Mensajes temporales: ocultar los ya caducados (una tarea aparte los borra
+        # de verdad; aquí solo se evita mostrarlos).
+        try:
+            from interfaces.api import chat_temporales as _ct
+            _ses_t = g.get('db_session_chat')
+            if not _ses_t:
+                _ses_t = obtener_gestor().session(); g.db_session_chat = _ses_t
+            _exps = _ct.expiraciones(_ses_t, [m.get('id') for m in mensajes_raw if m.get('id')])
+            if _exps:
+                mensajes_raw = [m for m in mensajes_raw
+                                if not _ct.esta_expirado(_exps.get(m.get('id')))]
+        except Exception:
+            pass
+
+        # «Eliminar para mí»: no mostrar a esta persona los mensajes que ella ocultó.
+        try:
+            from interfaces.api import mensajes_ocultos as _mo
+            _ses_o = g.get('db_session_chat')
+            if not _ses_o:
+                _ses_o = obtener_gestor().session(); g.db_session_chat = _ses_o
+            _ocultos = _mo.ocultos_de(_ses_o, usuario_actual, [m.get('id') for m in mensajes_raw if m.get('id')])
+            if _ocultos:
+                mensajes_raw = [m for m in mensajes_raw if m.get('id') not in _ocultos]
+        except Exception:
+            pass
+
         # DEBUG: Mostrar cantidad de mensajes cargados y los más recientes
         print(f"[DEBUG-MSG] Conversación {conversacion_id}: {len(mensajes_raw)} mensajes encontrados")
         if mensajes_raw:
             print(f"[DEBUG-MSG] Primer mensaje ID: {mensajes_raw[0].get('id')}, Último mensaje ID: {mensajes_raw[-1].get('id')}")
-            # Mostrar los últimos 3 mensajes para diagnóstico
-            for msg in mensajes_raw[-3:]:
-                print(f"[DEBUG-MSG]   -> ID:{msg.get('id')}, tipo:{msg.get('tipo')}, contenido:'{str(msg.get('contenido', ''))[:30]}...'")
 
         # Obtener info de remitentes
         # IMPORTANTE: Reutilizar la sesión del servicio para evitar agotar el pool
@@ -202,11 +225,53 @@ def obtener_mensajes(conversacion_id: int):
             # T-49: las horas de escritura de esta pagina, de una sola vez
             horas_escritura = _horas_escritura(db_session, mensajes_raw)
 
+            # Notas de voz: la onda guardada en metadata, de una sola vez.
+            ondas_voz = {}
+            try:
+                from sqlalchemy import text as _tw
+                _ids_w = [m.get('id') for m in mensajes_raw if m.get('id')]
+                if _ids_w:
+                    _fw = db_session.execute(_tw(
+                        "SELECT id, metadata->'waveform' FROM chat_messages "
+                        "WHERE id = ANY(:ids) AND metadata ? 'waveform'"
+                    ), {'ids': _ids_w}).fetchall()
+                    ondas_voz = {r[0]: r[1] for r in _fw if r[1] is not None}
+            except Exception:
+                ondas_voz = {}
+
+            # Metadatos (llamada/nota de voz) de toda la pagina, de una sola vez.
+            metadatos = {}
+            try:
+                from sqlalchemy import text as _tm
+                _ids_m = [m.get('id') for m in mensajes_raw if m.get('id')]
+                if _ids_m:
+                    _fm = db_session.execute(_tm(
+                        "SELECT id, metadata FROM chat_messages "
+                        "WHERE id = ANY(:ids) AND metadata IS NOT NULL"
+                    ), {'ids': _ids_m}).fetchall()
+                    metadatos = {r[0]: (r[1] or {}) for r in _fm}
+            except Exception:
+                metadatos = {}
+
+            # Nombre para mostrar de los remitentes (se superpone al oficial, sin perderlo).
+            nombres_mostrar = {}
+            try:
+                from interfaces.api import nombre_mostrar as _nmv
+                nombres_mostrar = _nmv.resolver(db_session, list(sender_ids))
+            except Exception:
+                nombres_mostrar = {}
+
             # Mapear mensajes para frontend
             mensajes = []
             for m in mensajes_raw:
                 sender_id = m.get('remitente_id')
                 sender_info = usuarios_info.get(sender_id, {})
+                _dn = nombres_mostrar.get(sender_id)
+                if _dn and isinstance(sender_info, dict):
+                    sender_info = dict(sender_info)
+                    sender_info['nombre_oficial'] = sender_info.get('name')
+                    sender_info['name'] = _dn
+                    sender_info['nombre_mostrar'] = _dn
 
                 # Mapear archivos para frontend (ruta -> file_path, nombre -> file_name)
                 archivos_raw = m.get('archivos', [])
@@ -215,10 +280,12 @@ def obtener_mensajes(conversacion_id: int):
                     archivos.append({
                         'id': a.get('id'),
                         'type': a.get('tipo'),
+                        'media_type': a.get('tipo'),
                         'file_path': a.get('ruta'),
                         'file_name': a.get('nombre'),
                         'file_size': a.get('tamanio'),
-                        'mime_type': a.get('tipo_mime')
+                        'mime_type': a.get('tipo_mime'),
+                        'duration': a.get('duracion')
                     })
 
                 # Determinar tipo de mensaje y manejar GIFs
@@ -264,9 +331,37 @@ def obtener_mensajes(conversacion_id: int):
                     'reply_to_id': m.get('respuesta_a_id'),
                     'forwarded_from_id': m.get('forwarded_from_id'),
                     'media': archivos,
+                    'waveform': ondas_voz.get(m.get('id')),
                     'reactions': m.get('reacciones', {}),
                     'gif_url': gif_url  # Agregar gif_url directamente para fallback
                 }
+                # 13/11/2026: tipar llamada (type:"call") y nota de voz (type:"voice") por metadata
+                _md = metadatos.get(m.get('id')) or {}
+                if isinstance(_md, str):
+                    try:
+                        import json as _json
+                        _md = _json.loads(_md)
+                    except Exception:
+                        _md = {}
+                if _md.get('call'):
+                    msg['message_type'] = 'call'
+                    msg['modo'] = _md.get('modo')
+                    msg['resultado'] = _md.get('resultado')
+                    msg['duracion_s'] = _md.get('duracion_s')
+                    msg['call'] = {k: _md.get(k) for k in
+                                   ('modo', 'resultado', 'duracion_s', 'de_id', 'para_id', 'llamada_id')}
+                elif _md.get('es_nota_voz'):
+                    msg['message_type'] = 'voice'
+                # Plazos de edición/eliminación (solo mensajes propios), para que la app no ofrezca
+                # lo que el servidor rechazaría.
+                if sender_id == usuario_actual:
+                    from interfaces.api import plazos_mensaje as _pz
+                    _pe, _pel = _pz.limites(m.get('creado_en'))
+                    msg['puede_editar_hasta'] = _pe
+                    msg['puede_eliminar_hasta'] = _pel
+                else:
+                    msg['puede_editar_hasta'] = None
+                    msg['puede_eliminar_hasta'] = None
                 mensajes.append(msg)
 
         finally:

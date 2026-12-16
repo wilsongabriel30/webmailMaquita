@@ -63,15 +63,20 @@ def buscar_usuarios():
 
             # Excluir al usuario actual y normalizar nombres para usuarios institucionales
             usuario_actual = obtener_usuario_id()
+            # 12/11/2026: cuentas que no deben ofrecerse para chatear ni llamar (p. ej. la de administración,
+            # que lleva el mismo nombre que su dueño y confundía al elegir). CHAT_USUARIOS_OCULTOS=1,2 en .env
+            import os as _os
+            ocultos = {int(x) for x in _os.getenv('CHAT_USUARIOS_OCULTOS', '1').split(',') if x.strip().isdigit()}
             usuarios_lista = []
             for u in usuarios:
-                if u.id != usuario_actual:
+                if u.id != usuario_actual and u.id not in ocultos:
                     # 2026-06-12: los master tambien aparecen con su nombre real
                     usuarios_lista.append({
                         'id': u.id,
                         'name': u.full_name or u.username or u.email,
                         'email': u.email,
-                        'photo': u.profile_picture,
+                        # La foto se guarda como nombre suelto: sin la ruta completa se pedía /chat/<archivo> (404)
+                        'photo': obtener_foto_usuario_con_fallback(u.profile_picture, None),
                         'department': None,
                         'username': u.username,
                         'is_institutional': False
@@ -106,6 +111,63 @@ def buscar_usuarios():
             'error': 'Error interno del servidor',
             'mensaje': 'Error interno del servidor'
         }), 500
+
+
+@bp_chat.route('/companeros', methods=['GET'])
+@requiere_autenticacion
+def listar_companeros():
+    """Compañeros activos para escribirles (03/12, pedido de dirección): primero los de MI sede, luego
+    el resto por sede y nombre. ?q= busca sin tildes y por palabras sueltas. ?limit= (máx. 500)."""
+    import os as _os, unicodedata
+    from sqlalchemy import text
+    try:
+        db = g.get('db_session_chat')
+        if not db:
+            from infraestructura.base_datos.base import obtener_gestor
+            db = obtener_gestor().session()
+            g.db_session_chat = db
+        yo = obtener_usuario_id()
+        ocultos = [int(x) for x in _os.getenv('CHAT_USUARIOS_OCULTOS', '1').split(',') if x.strip().isdigit()] or [0]
+        q = ''.join(c for c in unicodedata.normalize('NFD', request.args.get('q', '').lower())
+                    if unicodedata.category(c) != 'Mn')
+        palabras = [f'%{p}%' for p in q.split()][:5] or ['%']
+        limite = max(1, min(request.args.get('limit', 300, type=int), 500))
+        filas = db.execute(text("""
+            WITH mia AS (SELECT t.sucursal_id FROM usuarios u JOIN trabajadores t ON t.id = u.trabajador_id WHERE u.id = :yo)
+            SELECT u.id,
+                   COALESCE(NULLIF(TRIM(nm.nombre), ''), NULLIF(TRIM(u.full_name), ''), u.username) AS nombre,
+                   u.email, u.profile_picture, s.nombre AS sede, d.nombre AS departamento,
+                   COALESCE(t.sucursal_id = (SELECT sucursal_id FROM mia), FALSE) AS misma_sede
+            FROM usuarios u
+            LEFT JOIN trabajadores t ON t.id = u.trabajador_id
+            LEFT JOIN sucursales s ON s.id = t.sucursal_id
+            LEFT JOIN departamentos_empresa d ON d.id = t.departamento_id
+            LEFT JOIN chat_nombre_mostrar nm ON nm.usuario_id = u.id
+            WHERE u.active AND u.id <> :yo AND NOT (u.id = ANY(:ocultos))
+              AND (t.id IS NULL OR UPPER(TRIM(t.estado)) = 'ACTIVO')
+              AND unaccent(lower(concat_ws(' ', u.full_name, u.username, u.email, nm.nombre))) LIKE ALL (:pal)
+            ORDER BY misma_sede DESC, sede NULLS LAST, nombre
+            LIMIT :lim"""), {'yo': yo, 'ocultos': ocultos, 'pal': palabras, 'lim': limite}).mappings().all()
+        lista = [{'id': f['id'], 'name': f['nombre'], 'email': f['email'],
+                  'photo': obtener_foto_usuario_con_fallback(f['profile_picture'], None),
+                  'sede': f['sede'], 'department': f['departamento'], 'misma_sede': bool(f['misma_sede'])}
+                 for f in filas]
+        try:   # mismo aislamiento por dominio que /users/search
+            import tenant_chat as _tc
+            _perm = _tc.dominios_permitidos(_tc.emails_por_ids(db, [yo]).get(yo))
+            if _perm is not None:
+                lista = [u for u in lista if _tc.dominio(u.get('email')) in _perm]
+        except Exception:
+            pass
+        return jsonify({'success': True, 'exito': True, 'users': lista, 'usuarios': lista}), 200
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        try:
+            g.get('db_session_chat') and g.db_session_chat.rollback()
+        except Exception:
+            pass
+        return jsonify({'success': False, 'exito': False, 'error': 'Error interno del servidor'}), 500
 
 
 @bp_chat.route('/trabajadores/activos', methods=['GET'])
@@ -218,6 +280,37 @@ def obtener_trabajadores_activos():
                 }
 
         trabajadores = armar_lista(filas, cuentas, usuario_actual, limite)
+
+        # Nombre para mostrar: encontrar también por ese nombre y superponerlo en los resultados.
+        try:
+            from interfaces.api import nombre_mostrar as _nm
+            db_session = g.get('db_session_chat')
+            if not db_session:
+                from infraestructura.base_datos.base import obtener_gestor as _og
+                db_session = _og().session(); g.db_session_chat = db_session
+            _ya = {t.get('id') for t in trabajadores}
+            if query:
+                from sqlalchemy import text as _tq
+                _extra_ids = [i for i in _nm.ids_por_nombre(db_session, query, limite)
+                              if i not in _ya and i != usuario_actual]
+                if _extra_ids:
+                    _fe = db_session.execute(_tq(
+                        "SELECT id, COALESCE(NULLIF(TRIM(full_name),''), username, email), email "
+                        "FROM usuarios WHERE id = ANY(:ids) AND active = TRUE"), {'ids': _extra_ids}).fetchall()
+                    for r in _fe:
+                        trabajadores.append({'id': r[0], 'nombre': r[1], 'nombre_completo': r[1],
+                                             'name': r[1], 'email_institucional': r[2], 'foto_url': None})
+            _dn = _nm.resolver(db_session, [t.get('id') for t in trabajadores if t.get('id')])
+            for t in trabajadores:
+                v = _dn.get(t.get('id'))
+                if v:
+                    for k in ('nombre', 'nombre_completo', 'name'):
+                        if k in t:
+                            t.setdefault('nombre_oficial', t.get(k))
+                            t[k] = v
+                    t['nombre_mostrar'] = v
+        except Exception:
+            pass
 
         # Presencia, ya con los id de cuenta
         if trabajadores:

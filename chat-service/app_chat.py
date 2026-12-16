@@ -445,6 +445,16 @@ def crear_app():
         """Ventana dedicada de llamada grupal (LiveKit)."""
         return render_template("chat/conferencia.html")
 
+    @app.route("/chat/sw.js")
+    def chat_service_worker():
+        # T-116: service worker en scope /chat/ para que el chat abra sin internet.
+        from flask import send_from_directory
+        resp = app.make_response(send_from_directory(_ESTATICOS, "chat-sw.js"))
+        resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
+        resp.headers["Service-Worker-Allowed"] = "/chat/"
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
     @app.route("/chat/")
     @app.route("/chat")
     def pagina_chat():
@@ -518,6 +528,12 @@ def crear_app():
         from interfaces.api.drive_eventos_api import bp_drive_eventos, asegurar_tabla as _tabla_drive
         _tabla_drive()
         app.register_blueprint(bp_drive_eventos)
+        # T-101: página de la sección «Archivos» (/chat/archivos). Con su propio try: si fallara, el chat sigue montado.
+        try:
+            from interfaces.api.chat_archivos_lista import bp_archivos_pagina
+            app.register_blueprint(bp_archivos_pagina)
+        except Exception as e_arch:
+            print(f"[chat] la sección Archivos no se montó: {e_arch}", file=sys.stderr)
     except Exception as e:
         app.config["CHAT_MONTADO"] = False
         app.config["CHAT_ERROR"] = str(e)
@@ -525,6 +541,9 @@ def crear_app():
 
     @app.before_request
     def _auth():
+        # T-116: el service worker del chat se sirve SIN exigir sesion (no lleva datos privados).
+        if request.path == "/chat/sw.js":
+            return None
         # Push de notificaciones desde otros sistemas: se autentica con X-Notif-Secret (sin sesión)
         if request.path in _RUTAS_SERVICIO and request.headers.get("X-Notif-Secret"):
             # [H-02] Se COMPARA el secreto aquí, no solo su presencia: la protección no

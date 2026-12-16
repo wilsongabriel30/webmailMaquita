@@ -143,26 +143,8 @@ def registrar(socketio, base):
                 # 4. Emitir a otros en la conversacion (formato compacto)
                 room = f"conversation_{conversacion_id}"
                 logger.debug("[WebSocket] msg id=%s remitente=%s sala=%s", mensaje_id, usuario_id, room)
-                print(f"[WebSocket] SID actual (skip): {request.sid}")
-
-                # Debug: Listar SIDs y ver clientes en la sala destino
-                try:
-                    # Mostrar qué SIDs están en qué usuarios
-                    for uid, sids in usuarios_conectados.items():
-                        for sid in sids:
-                            print(f"[WebSocket] 🔍 Usuario {uid} tiene SID {sid}")
-
-                    # Intentar ver cuántos clientes hay en la sala
-                    if socketio.server and hasattr(socketio.server, 'manager'):
-                        try:
-                            rooms_info = socketio.server.manager.get_participants('/', room)
-                            sids_en_sala = list(rooms_info) if rooms_info else []
-                            print(f"[WebSocket] 📊 Clientes en sala {room}: {sids_en_sala}")
-                            print(f"[WebSocket] 📊 Total clientes en sala: {len(sids_en_sala)}")
-                        except Exception as inner_e:
-                            print(f"[WebSocket] No se pudo obtener participantes: {inner_e}")
-                except Exception as e:
-                    print(f"[WebSocket] Error listando rooms: {e}")
+                # 03/12: aquí había un bucle que imprimía todos los SID de todos los usuarios en CADA
+                # mensaje (~170 líneas por envío) y frenaba el proceso. Quitado.
 
                 # Preparar datos del mensaje
                 msg_data = {

@@ -1,0 +1,52 @@
+/* T-116 · Tarjeta de archivo clicable + menú de 3 puntitos (estilo Teams). */
+.mq-archivo {
+    display: flex; align-items: center; gap: 6px;
+    max-width: 340px; margin: 2px 0;
+    border: 1px solid var(--fl-borde, #e2e6ea);
+    border-radius: 10px;
+    background: var(--fl-fondo-2, #f4f6f8);
+    overflow: hidden;
+    transition: background .15s ease, border-color .15s ease;
+}
+.mq-archivo:hover { border-color: var(--fl-marca-100, #4C9BD0); }
+.mq-archivo-main {
+    display: flex; align-items: center; gap: 10px;
+    flex: 1 1 auto; min-width: 0;
+    padding: 9px 4px 9px 12px;
+    text-decoration: none; color: inherit; cursor: pointer;
+}
+.mq-archivo-main:hover { text-decoration: none; }
+.mq-archivo:hover .mq-archivo-main { background: var(--fl-marca-10, #e8f1fb); }
+.mq-archivo-icono { font-size: 1.7rem; color: var(--fl-marca-100, #4C9BD0); line-height: 1; flex: 0 0 auto; }
+.mq-archivo-info { display: flex; flex-direction: column; min-width: 0; }
+.mq-archivo-nombre { font-weight: 600; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mq-archivo-meta { font-size: .76rem; opacity: .7; }
+.mq-archivo-mas {
+    flex: 0 0 auto; width: 34px; align-self: stretch;
+    border: 0; background: transparent; cursor: pointer;
+    color: inherit; opacity: .5; font-size: .95rem;
+    transition: opacity .15s ease, background .15s ease;
+}
+.mq-archivo-mas:hover { opacity: 1; background: rgba(0,0,0,.06); color: var(--fl-marca-100, #4C9BD0); }
+
+.mq-archivo-menu {
+    position: fixed; z-index: 100000; min-width: 210px;
+    background: var(--fl-fondo, #fff);
+    border: 1px solid var(--fl-borde, #e2e6ea);
+    border-radius: 10px; padding: 6px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.18);
+}
+.mq-archivo-menu button {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    border: 0; background: transparent; cursor: pointer; color: inherit;
+    padding: 9px 10px; border-radius: 7px; font-size: .88rem; text-align: left;
+}
+.mq-archivo-menu button:hover { background: var(--fl-marca-10, #e8f1fb); }
+.mq-archivo-menu button i { width: 16px; text-align: center; opacity: .8; }
+@media (prefers-color-scheme: dark) {
+    .mq-archivo { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.12); }
+    .mq-archivo:hover .mq-archivo-main { background: rgba(76,155,208,.18); }
+    .mq-archivo-mas:hover { background: rgba(255,255,255,.1); }
+    .mq-archivo-menu { background: #1f2937; border-color: rgba(255,255,255,.14); }
+    .mq-archivo-menu button:hover { background: rgba(76,155,208,.2); }
+}

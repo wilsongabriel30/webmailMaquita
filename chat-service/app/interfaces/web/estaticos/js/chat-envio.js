@@ -109,7 +109,8 @@
                 created_at: new Date(data.timestamp).toISOString(),
                 is_own_message: false,
                 message_type: data.type || 'text',
-                gif_url: data.gif_url
+                gif_url: data.gif_url,
+                reply_to_id: data.reply_to_id || null
             };
 
             console.log('⚡ handleUltraFastIncoming - Renderizando mensaje:', message);
@@ -118,6 +119,20 @@
         }
 
         loadConversations();
+    }
+
+    // 03/12: refleja en la lista de conversaciones el mensaje recién enviado (último mensaje, hora y orden)
+    function reflejarEnLista(conversationId, texto) {
+        try {
+            const c = (conversations || []).find(x => String(x.id) === String(conversationId));
+            if (!c) { if (typeof loadConversations === 'function') loadConversations(); return; }
+            const ahora = new Date().toISOString();
+            c.last_message_preview = texto;
+            c.last_message_at = ahora;
+            c.ultimo_mensaje_en = ahora;
+            conversations.sort((a, b) => new Date(b.ultimo_mensaje_en || b.last_message_at || 0) - new Date(a.ultimo_mensaje_en || a.last_message_at || 0));
+            renderConversations();
+        } catch (e) { if (typeof loadConversations === 'function') loadConversations(); }
     }
 
     // Actualizar ID temporal a real
@@ -132,6 +147,9 @@
             const statusEl = el.querySelector('.message-status');
             if (statusEl) statusEl.innerHTML = '✓';
         }
+        // 03/12: ya guardado en el servidor → la lista de conversaciones, exacta
+        clearTimeout(window.__mqRecargaLista);
+        window.__mqRecargaLista = setTimeout(function () { if (typeof loadConversations === 'function') loadConversations(); }, 300);
     }
 
     // Actualizar estado por tempId
@@ -164,6 +182,14 @@
         const btn = document.getElementById('btnSendMessage');
         btn.disabled = true;
 
+        // T-116 Fase 3: sin conexión → bandeja de salida (sale al reconectar), no se pierde
+        if (!navigator.onLine && window.MaquitaOutbox && MaquitaOutbox.disponible()) {
+            if (await MaquitaOutbox.encolarTexto(conversationId, content, input)) {
+                if (typeof loadConversations === 'function') loadConversations();
+                return;
+            }
+        }
+
         // ⚡⚡⚡ ENVIAR VIA WEBSOCKET (v3.0) - MÁS RÁPIDO QUE HTTP
         if (chatUltraFast && chatUltraFast.connected) {
             const msg = chatUltraFast.send(conversationId, content, 'text');
@@ -189,6 +215,10 @@
                 };
 
                 container.insertAdjacentHTML('beforeend', renderSingleMessage(tempMessage));
+                // 03/12: la burbuja lleva su conversación, para que una carga de mensajes que llegue tarde
+                // (chat recién creado: el GET salió antes de guardar) no la borre — ver loadMessages
+                var _nuevo = container.lastElementChild;
+                if (_nuevo) _nuevo.dataset.conv = String(conversationId);
                 scrollToBottom(container, true);
 
                 // Limpiar input
@@ -197,7 +227,10 @@
                 btn.disabled = true;
 
                 console.log('⚡ Mensaje enviado via WebSocket:', msg.tempId);
-                loadConversations();
+                // 03/12: la lista de la izquierda se actualiza AL INSTANTE (antes se pedía al servidor en este
+                // mismo momento, antes de que guardara el mensaje, y volvía con el último mensaje anterior);
+                // al confirmarse el guardado (msg_saved) se recarga la lista para quedar exacta.
+                reflejarEnLista(conversationId, content);
                 return;
             }
         }
@@ -232,6 +265,13 @@
             }
         } catch (error) {
             console.error('Error enviando mensaje:', error);
+            // T-116 Fase 3: si fue por falta de red, a la bandeja de salida en vez de perderse
+            if (window.MaquitaOutbox && MaquitaOutbox.disponible() && MaquitaOutbox.esSinRed(error)) {
+                if (await MaquitaOutbox.encolarTexto(conversationId, content, input)) {
+                    btn.disabled = true;
+                    return;
+                }
+            }
             toastr.error('Error de conexión');
         } finally {
             btn.disabled = !input.value.trim();

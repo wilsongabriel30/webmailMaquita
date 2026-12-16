@@ -106,28 +106,57 @@ def eliminar_mensaje(mensaje_id: int):
         conversacion_id = request.args.get('conversation_id', type=int)
         usuario_id = obtener_usuario_id()
 
-        servicio = obtener_servicio_chat()
-        resultado = servicio.eliminar_mensaje(
-            mensaje_id=mensaje_id,
-            usuario_id=usuario_id,
-            para_todos=para_todos
-        )
+        db_session = g.get('db_session_chat')
+        if not db_session:
+            db_session = obtener_gestor().session(); g.db_session_chat = db_session
 
-        # Emitir via WebSocket si fue exitoso
-        if resultado.exito and conversacion_id:
+        # «Eliminar para mí»: ocultar SOLO para esta persona (propio o ajeno), en todos sus equipos.
+        if not para_todos:
+            from interfaces.api import mensajes_ocultos
+            ok, codigo, conv = mensajes_ocultos.ocultar_para_usuario(db_session, usuario_id, mensaje_id)
+            if not ok:
+                return jsonify({'exito': False, 'codigo': codigo,
+                                'mensaje': 'No se puede ocultar este mensaje'}), 404
+            try:
+                from datetime import timezone as _tz
+                from interfaces.websocket import manejador_websocket as _ws
+                if _ws.socketio:
+                    _ws.socketio.emit('message_deleted', {
+                        'message_id': mensaje_id, 'deleted_by': usuario_id, 'for_all': False,
+                        'conversation_id': conv or conversacion_id,
+                        'timestamp': datetime.now(_tz.utc).isoformat()
+                    }, room=f'user_{int(usuario_id)}')
+            except Exception:
+                pass
+            return jsonify({'exito': True, 'mensaje': 'Mensaje eliminado para ti'}), 200
+
+        # «Eliminar para todos»: solo el autor y dentro del plazo. Código claro para la app.
+        from sqlalchemy import text as _t
+        from interfaces.api import plazos_mensaje
+        info = db_session.execute(_t(
+            "SELECT sender_id, created_at, conversation_id FROM chat_messages WHERE id = :mid"
+        ), {'mid': mensaje_id}).fetchone()
+        if not info:
+            return jsonify({'exito': False, 'codigo': 'no_existe', 'mensaje': 'El mensaje no existe'}), 404
+        _pe, _pel = plazos_mensaje.limites(info[1])
+        if info[0] != usuario_id:
+            return jsonify({'exito': False, 'codigo': 'no_es_autor',
+                            'mensaje': 'Solo el autor puede eliminar para todos'}), 403
+        if not plazos_mensaje.dentro_de_plazo(info[1], plazos_mensaje.MIN_ELIMINAR):
+            return jsonify({'exito': False, 'codigo': 'plazo_vencido',
+                            'mensaje': 'Pasó el plazo para eliminar para todos',
+                            'puede_eliminar_hasta': _pel}), 403
+
+        servicio = obtener_servicio_chat()
+        resultado = servicio.eliminar_mensaje(mensaje_id=mensaje_id, usuario_id=usuario_id, para_todos=True)
+        if resultado.exito and (conversacion_id or info[2]):
             from datetime import timezone as _tz
-            emitir_a_conversacion(conversacion_id, 'message_deleted', {
-                'message_id': mensaje_id,
-                'deleted_by': usuario_id,
-                'for_all': para_todos,
+            emitir_a_conversacion(conversacion_id or info[2], 'message_deleted', {
+                'message_id': mensaje_id, 'deleted_by': usuario_id, 'for_all': True,
                 'timestamp': datetime.now(_tz.utc).isoformat()
             })
-
         status = 200 if resultado.exito else 400
-        return jsonify({
-            'exito': resultado.exito,
-            'mensaje': resultado.mensaje
-        }), status
+        return jsonify({'exito': resultado.exito, 'mensaje': resultado.mensaje}), status
 
     except Exception as e:
         import traceback
