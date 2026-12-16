@@ -7,22 +7,54 @@ y este proyecto sigue el [Versionado Semántico](https://semver.org/spec/v2.0.0.
 
 ## [Sin publicar]
 
+## [1.24.0] - 2026-12-16
+
+Tareas asignadas para todo el personal, con supervisores, archivos de apoyo y agenda en el calendario; correo más
+rápido y sin cortes al actualizar; protección contra el fraude y preferencias de cada persona en equipos compartidos.
+Es lo que corre hoy en producción (verificado con las 265 comprobaciones de la batería de humo).
+
+### Añadido
+- Tareas asignadas: archivos de apoyo (Word, txt, PDF… hasta 25 MB, con antivirus) al asignar; al pulsarlos se abren
+  en el visor de documentos en solo lectura.
+- Tareas asignadas: «En conocimiento», para uno o varios supervisores que ven la tarea, la comentan y reciben los
+  avisos, sin poder completarla ni cambiarla.
+- Tareas asignadas: registro de quién hizo cada tarea y cada paso, y resumen «Quién hizo las tareas» de los últimos
+  30 días.
+- Tareas asignadas: **Agenda de tareas** en el calendario. Cada tarea es un bloque con su tiempo estimado que
+  termina en el plazo; quien asignó y los supervisores ven esa agenda superpuesta en solo lectura. Al mover el bloque
+  más allá del plazo, el plazo se mueve con él dentro de la jornada y se avisa a quien asignó.
+- Redactor: «Copiar formato» también en la pestaña Mensaje › Portapapeles.
+- Precarga de correos para abrirlos al instante.
+- Aviso rojo de posible fraude en el correo y marca «[FRAUDE PROBABLE]» en el asunto desde el filtro de correo.
+- Iconos de acciones al pasar el ratón, como preferencia de cada cuenta (apagada por defecto).
+- Bandeja de salida: botón «Editar y reenviar».
+- Buscador: apartado «¿Con quién fue el correo?» y operadores `directo:`, `meenvio:`, `leenvie:` y `con:`.
+
+### Cambiado
+- Tareas asignadas: el plazo solo puede caer en la jornada de 08:00 a 17:00 (hora de Ecuador); se muestran los
+  nombres reales de las personas; los selectores ofrecen solo personal activo.
+- Buzones de cargo: el nombre de la persona del cargo aparece como remitente, en la firma, en el calendario y en la
+  consola.
+- Servidor: reinicio sin corte al publicar y mejoras de rendimiento.
+- Buscador: «¿Quién lo envió?» y «¿A quién se envió?» pasan a «Más opciones».
+- Servidor: el registro anota qué campo falló cuando se rechaza una solicitud inválida, sin guardar su contenido.
+
 ### Corregido
-- Bandeja de salida: un correo guardado en el equipo cuyo contenido ya no se puede leer dejaba de enviarse sin explicación y el servidor lo rechazaba en cada intento. Ahora no se envía, se marca con el motivo y se indica dónde está la copia (Borradores).
-- Bandeja de salida: cuando el servidor rechaza un correo de la cola aparece un aviso fijo con el asunto y la causa, con acceso directo a la bandeja; antes fallaba en silencio.
+- Equipos compartidos: quien entraba después en el mismo navegador veía los colores y el tema de la persona
+  anterior y, si no tenía nada guardado, se le copiaban a su cuenta. Ahora cada persona ve solo lo suyo.
+- Las notificaciones push se dan de baja al cerrar sesión (ya no llegan avisos de la cuenta anterior).
+- Calendario: los calendarios compartidos a veces no se dibujaban.
+- Chat: la caché local guarda solo la lista de conversaciones (abrir una conversación ya no la vaciaba).
+- Bandeja de salida: un correo atascado o cifrado ilegible ya no falla en silencio ni rompe la lista; aviso fijo con
+  la causa cuando el servidor rechaza un correo de la cola.
+- Integridad de adjuntos, conversación sin saltos y envío desde una ventana aparte.
+- Redactar en ventana aparte y abrir un correo con varias cuentas.
+- Base local del navegador: se maneja el bloqueo y se espera hasta 10 s.
+- Tareas asignadas: una tarea vencida vuelve a «pendiente» al ampliar su plazo; en el teléfono el detalle se abre a
+  pantalla completa.
 
-### Añadido
-- Bandeja de salida: botón «Editar y reenviar», que abre el correo en el redactor con su texto y sus adjuntos y lo saca de la cola.
-
-### Cambiado
-- Servidor: cuando una solicitud se rechaza por datos inválidos (por ejemplo, un correo que no llega a enviarse), el registro anota qué campo falló y por qué, sin guardar su contenido. La respuesta a la persona no cambia.
-
-### Añadido
-- Buscador › «Buscar un correo»: nuevo apartado «¿Con quién fue el correo?». Se escribe el nombre o el correo de una persona y se elige qué ver: lo que se escribieron directamente (lo que le envió a usted y lo que usted le envió, sin las copias), solo lo que le envió a usted, solo lo que usted le envió, o todo donde aparece. El nombre puede llevar varias palabras en cualquier orden («Mariana López» encuentra también «López, Mariana»), y lo enviado a un alias personal de la cuenta cuenta como enviado a usted. Si hace falta mirar los enviados, la búsqueda pasa sola a «todas las carpetas».
-- Buscador: operadores `directo:`, `meenvio:`, `leenvie:` y `con:` para escribir lo mismo en la caja de búsqueda; «¿Quién iba en copia?» en «Más opciones».
-
-### Cambiado
-- Buscador › «Buscar un correo»: «¿Quién lo envió?» y «¿A quién se envió?» pasan a «Más opciones», con la aclaración de que traen también los correos recibidos en copia.
+### Seguridad
+- Dependencias del frontend actualizadas: DOMPurify 3.5.1 y React Router 7.18.7.
 
 ## [1.23.2] - 2026-11-16
 
