@@ -12,18 +12,10 @@ import { LargeBtn, MedBtn } from './BotonesCinta';
 import { MenuInsertar } from './MenuInsertar';
 import { EVENTO_ADJUNTAR_CORREO } from '../../lib/correosComoAdjunto';
 import { pedirEnlace } from './pedirEnlace';
+import { ICONO_COPIAR_FORMATO, useCopiarFormato } from './copiarFormato';
 
 type Tab = 'message' | 'insert' | 'format' | 'options';
 
-type FormatPaintSnapshot = {
-  marks: string[];
-  color?: string;
-  backgroundColor?: string;
-  fontFamily?: string;
-  fontSize?: string;
-};
-
-let formatPaintBuffer: FormatPaintSnapshot | null = null;
 
 interface Props {
   editor: Editor;
@@ -177,58 +169,6 @@ async function doPaste(editor: Editor) {
     showToast('El navegador no permitió pegar el texto');
     return false;
   }
-}
-
-function captureFormatSnapshot(editor: Editor): FormatPaintSnapshot | null {
-  const marks: string[] = [];
-  if (editor.isActive('bold')) marks.push('bold');
-  if (editor.isActive('italic')) marks.push('italic');
-  if (editor.isActive('underline')) marks.push('underline');
-  if (editor.isActive('strike')) marks.push('strike');
-  if (editor.isActive('subscript')) marks.push('subscript');
-  if (editor.isActive('superscript')) marks.push('superscript');
-
-  const textStyle = editor.getAttributes('textStyle') || {};
-  const snapshot: FormatPaintSnapshot = {
-    marks,
-    color: textStyle.color,
-    backgroundColor: textStyle.backgroundColor,
-    fontFamily: textStyle.fontFamily,
-    fontSize: textStyle.fontSize,
-  };
-
-  if (!snapshot.marks.length && !snapshot.color && !snapshot.backgroundColor && !snapshot.fontFamily && !snapshot.fontSize) {
-    return null;
-  }
-
-  return snapshot;
-}
-
-function applyFormatSnapshot(editor: Editor, snapshot: FormatPaintSnapshot) {
-  const { from, to } = editor.state.selection;
-  if (from === to) {
-    showToast('Selecciona texto para aplicar el formato');
-    return false;
-  }
-
-  let chain = editor.chain().focus();
-  chain = chain.unsetAllMarks();
-
-  if (snapshot.fontFamily) chain = chain.setFontFamily(snapshot.fontFamily);
-  if (snapshot.fontSize) chain = chain.setFontSize(snapshot.fontSize);
-  if (snapshot.color) chain = chain.setColor(snapshot.color);
-  if (snapshot.backgroundColor) chain = chain.setHighlight(snapshot.backgroundColor);
-  else chain = chain.unsetHighlight();
-
-  if (snapshot.marks.includes('bold')) chain = chain.toggleBold();
-  if (snapshot.marks.includes('italic')) chain = chain.toggleItalic();
-  if (snapshot.marks.includes('underline')) chain = chain.toggleUnderline();
-  if (snapshot.marks.includes('strike')) chain = chain.toggleStrike();
-  if (snapshot.marks.includes('subscript')) chain = chain.toggleSubscript();
-  if (snapshot.marks.includes('superscript')) chain = chain.toggleSuperscript();
-
-  chain.run();
-  return true;
 }
 
 function hasHighlight(editor: Editor) {
@@ -463,12 +403,18 @@ function MessageTab({ editor, onImportanceChange, importance, onSaveDraft, onIns
   const tblAnchorRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLInputElement>(null);
   const handleImage = mkImageHandler(editor);
+  const copiarFormato = useCopiarFormato(editor);
 
   return (
     <>
       {/* Portapapeles */}
       <RGroup label="Portapapeles">
-        <LargeBtn icon={<ClipboardIcon />} label="Pegar" onClick={() => { void doPaste(editor); }} />
+        <div className="flex items-center gap-[3px]">
+          <LargeBtn icon={<ClipboardIcon />} label="Pegar" onClick={() => { void doPaste(editor); }} />
+          <div className="flex flex-col gap-[1px] py-[6px]">
+            <SmBtn a={copiarFormato.armado} o={copiarFormato.pulsar} t={copiarFormato.titulo} icon={<SvgI d={ICONO_COPIAR_FORMATO} s={12} />}>Copiar formato</SmBtn>
+          </div>
+        </div>
       </RGroup>
       <GSep />
 
@@ -645,7 +591,7 @@ function InsertTab({ editor, onAttachCloud, onInsertSignature }: { editor: Edito
 /* ========== FORMAT TAB ========== */
 function FormatTab({ editor, onFormatPaint }: { editor: Editor; onFormatPaint?: (marks: string[]) => void }) {
   const [showColor, setShowColor] = useState(false);
-  const [formatPaintArmed, setFormatPaintArmed] = useState(Boolean(formatPaintBuffer));
+  const copiarFormato = useCopiarFormato(editor, onFormatPaint);
 
   return (
     <>
@@ -656,27 +602,7 @@ function FormatTab({ editor, onFormatPaint }: { editor: Editor; onFormatPaint?: 
           <div className="flex flex-col gap-[1px] py-[6px]">
             <SmBtn o={() => { void doCut(editor); }} t="Cortar (Ctrl+X)" icon={<span className="text-[10px]">✂</span>}>Cortar</SmBtn>
             <SmBtn o={() => { void doCopy(editor); }} t="Copiar (Ctrl+C)" icon={<SvgI d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" s={12} />}>Copiar</SmBtn>
-            <SmBtn a={formatPaintArmed} o={() => {
-              if (!formatPaintBuffer) {
-                const snapshot = captureFormatSnapshot(editor);
-                if (!snapshot) {
-                  showToast('Coloca el cursor en texto con formato para copiarlo');
-                  return;
-                }
-                formatPaintBuffer = snapshot;
-                setFormatPaintArmed(true);
-                onFormatPaint?.(snapshot.marks);
-                showToast('Formato copiado. Selecciona texto y pulsa de nuevo para aplicarlo');
-                return;
-              }
-
-              const applied = applyFormatSnapshot(editor, formatPaintBuffer);
-              if (!applied) return;
-              onFormatPaint?.(formatPaintBuffer.marks);
-              formatPaintBuffer = null;
-              setFormatPaintArmed(false);
-              showToast('Formato aplicado');
-            }} t={formatPaintArmed ? 'Aplicar formato copiado' : 'Copiar formato'} icon={<SvgI d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2" s={12} />}>Copiar formato</SmBtn>
+            <SmBtn a={copiarFormato.armado} o={copiarFormato.pulsar} t={copiarFormato.titulo} icon={<SvgI d={ICONO_COPIAR_FORMATO} s={12} />}>Copiar formato</SmBtn>
           </div>
         </div>
       </RGroup>

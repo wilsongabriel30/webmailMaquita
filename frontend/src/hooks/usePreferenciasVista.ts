@@ -10,7 +10,7 @@
 import { useEffect } from 'react';
 import { api } from '../api/client';
 import { useMailStore } from '../store/mailStore';
-import { sincronizarAlEntrar } from '../lib/preferenciasCuenta';
+import { preferenciasDeOtraPersona, sincronizarAlEntrar } from '../lib/preferenciasCuenta';
 
 interface Vista {
   densidad?: string;
@@ -64,8 +64,10 @@ export function usePreferenciasVista() {
         const rp = s?.reading_pane;
         if (rp === 'fullscreen' || rp === 'popout') useMailStore.getState().setReadingPane(rp);
         const guardada = s?.vista && typeof s.vista === 'object' ? s.vista : null;
-        sincronizarAlEntrar(guardada?.local, () => useMailStore.getState().composeWindows.length > 0);
+        const ajenas = preferenciasDeOtraPersona();   // se mira antes: sincronizar anota el dueño
+        sincronizarAlEntrar(guardada?.local, () => useMailStore.getState().composeWindows.length > 0, ajenas);
         if (guardada && Object.keys(guardada).some((k) => k !== 'local')) aplicar(guardada);
+        else if (ajenas) useMailStore.getState().setColoresCarpetas({});   // colores de otra persona: fuera, sin subirlos
         else guardar(JSON.stringify(vistaActual()));   // primera vez: sube lo que tenía este navegador
       })
       .catch(() => { /* sin servidor se sigue con lo del navegador */ })

@@ -11,6 +11,7 @@
  * cuenta. Lo que es propio del equipo (cachés, cifrado, descargas sin conexión, sesión) no se sincroniza.
  */
 import { api } from '../api/client';
+import { usuarioSesion } from './sesionActual';
 
 export const CLAVES_DE_CUENTA: string[] = [
   'theme',
@@ -27,6 +28,26 @@ export const CLAVES_DE_CUENTA: string[] = [
 ];
 
 const MARCA_RECARGA = 'maquita_prefs_recargado';
+/**
+ * De quién son las preferencias que tiene este navegador (16/12/2026). En un equipo prestado o compartido, la persona
+ * que entra después veía los colores y el tema de la anterior, y si su cuenta no tenía nada guardado, ¡se los copiaba a
+ * su cuenta! Con esta marca, al entrar otra persona se usan SOLO los de su cuenta (o los de fábrica).
+ */
+const CLAVE_DUENO = 'maquita_prefs_de';
+
+/** ¿Las preferencias de este navegador son de otra persona (o no se sabe de quién)? Se mira ANTES de sincronizar. */
+export function preferenciasDeOtraPersona(): boolean {
+  const yo = usuarioSesion();
+  if (!yo) return false;
+  let dueno: string | null = null;
+  try { dueno = localStorage.getItem(CLAVE_DUENO); } catch { return false; }
+  return dueno !== yo;
+}
+
+function anotarDueno() {
+  const yo = usuarioSesion();
+  if (yo) { try { localStorage.setItem(CLAVE_DUENO, yo); } catch { /* sin almacenamiento */ } }
+}
 const MAX_VALOR = 20000;
 const permitidas = new Set(CLAVES_DE_CUENTA);
 let aplicando = false;
@@ -95,11 +116,25 @@ export function aplicarPreferenciasDeCuenta(guardadas: unknown): boolean {
 }
 
 /** Al entrar: aplica lo de la cuenta; si no había nada guardado, sube lo de este navegador. */
-export function sincronizarAlEntrar(guardadas: unknown, hayRedaccion?: () => boolean) {
+export function sincronizarAlEntrar(guardadas: unknown, hayRedaccion?: () => boolean, ajenas = preferenciasDeOtraPersona()) {
   vigilarPreferencias();
   const hayGuardadas = !!guardadas && typeof guardadas === 'object' && Object.keys(guardadas as object).length > 0;
-  if (!hayGuardadas) { if (Object.keys(preferenciasLocales()).length > 0) guardarEnCuenta(); return; }
-  const cambio = aplicarPreferenciasDeCuenta(guardadas);
+  let cambio = false;
+  if (ajenas) {
+    // Lo que dejó otra persona en este equipo no se sube a esta cuenta: se vuelve a lo de fábrica y luego a lo suyo.
+    const suyas = hayGuardadas ? guardadas as Record<string, unknown> : {};
+    aplicando = true;
+    try {
+      for (const clave of CLAVES_DE_CUENTA) {
+        if (typeof suyas[clave] !== 'string' && localStorage.getItem(clave) !== null) { localStorage.removeItem(clave); cambio = true; }
+      }
+    } catch { /* almacenamiento bloqueado */ } finally { aplicando = false; }
+    anotarDueno();
+  } else {
+    anotarDueno();
+    if (!hayGuardadas) { if (Object.keys(preferenciasLocales()).length > 0) guardarEnCuenta(); return; }
+  }
+  if (hayGuardadas && aplicarPreferenciasDeCuenta(guardadas)) cambio = true;
   let yaRecargo = false;
   try { yaRecargo = sessionStorage.getItem(MARCA_RECARGA) === '1'; } catch { yaRecargo = true; }
   // Con un correo en redacción no se recarga (15/11/2026): los valores ya quedaron en el navegador
