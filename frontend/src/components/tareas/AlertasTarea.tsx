@@ -83,7 +83,7 @@ export function AlertasTarea({ tarea, yo }: Props) {
       <label style={lbl}>Alertas{propia ? '' : ' a los asignados'}</label>
       {puede && (
         <div style={{ fontSize: 12, color: '#605e5c', marginBottom: 6 }}>
-          {propia ? 'Le llegarán a usted por correo y al teléfono.' : 'Les llegan a todas las personas asignadas por correo y al teléfono.'} Las envía el servidor (con hasta 5 minutos de margen), aunque su equipo esté apagado. Si no programa ninguna, el sistema avisa solo: una semana antes, tres días antes y el día del plazo, según cuánto falte.
+          {propia ? 'Te llegarán por correo y al teléfono.' : 'Les llegan a todas las personas asignadas por correo y al teléfono.'} Las envía el servidor (con hasta 5 minutos de margen), aunque tu equipo esté apagado. Si no programas ninguna, el sistema avisa solo: una semana antes, tres días antes y el día del plazo, según cuánto falte.
         </div>
       )}
       {puede && <>

@@ -173,8 +173,7 @@ async def descargar(
     return FileResponse(
         path=str(ruta),
         filename=adj["nombre"],
-        media_type="application/octet-stream",
-        headers={"X-Content-Type-Options": "nosniff"},
+        media_type="application/octet-stream",  # nosniff lo pone nginx en todo /api/
     )
 
 

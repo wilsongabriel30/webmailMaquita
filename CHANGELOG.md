@@ -7,6 +7,17 @@ y este proyecto sigue el [Versionado Semántico](https://semver.org/spec/v2.0.0.
 
 ## [Sin publicar]
 
+## [1.25.1] - 2026-12-17
+
+Arreglos vistos en la prueba completa de la evidencia (17/12/2026).
+
+### Corregido
+- Tareas asignadas: al eliminar una tarea se borran también sus archivos del disco (de apoyo y de evidencia). Antes
+  solo se borraban las filas y los archivos quedaban huérfanos en `task-attachments/`.
+- Tareas: la descarga de archivos de apoyo y de evidencia ya no repite la cabecera `X-Content-Type-Options` (la pone
+  nginx en todo `/api/`).
+- Tareas: textos de «Asignar tarea» y «Alertas» pasan a tú («déjalo vacío», «Te llegarán…», «tu equipo»).
+
 ## [1.25.0] - 2026-12-17
 
 Evidencia al completar las tareas asignadas: un reporte, un correo enviado o un enlace del Drive.

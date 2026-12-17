@@ -23,6 +23,7 @@ from app.tareas.esquemas import (
     TareaEditar,
     TareaOut,
 )
+from app.tasks import adjuntos
 from app.tasks.schemas import CardCreate
 from app.tasks.service import task_service
 
@@ -638,7 +639,10 @@ class ServicioTareas:
                 await remove_task_from_calendar(db, dict(row), a)
             except Exception:
                 pass
+        # Sus archivos (de apoyo y de evidencia) están en disco: se borran tras la fila (17/12/2026).
+        carpetas = await adjuntos.con_adjuntos(db, card_id=tarea_id)
         await db.execute("DELETE FROM task_cards WHERE id = $1", tarea_id)
+        await adjuntos.borrar_carpetas(carpetas)
         await avisos.emitir(
             list(row["asignados"] or []),
             "Tarea eliminada",
