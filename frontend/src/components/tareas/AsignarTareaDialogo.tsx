@@ -90,7 +90,7 @@ export function AsignarTareaDialogo({ abierto, onCerrar, onCreada, correo, titul
         <label style={lbl}>Título</label>
         <input value={titulo} onChange={e => setTitulo(e.target.value)} style={inp} autoFocus placeholder="¿Qué hay que hacer?" />
 
-        <label style={lbl}>Asignar a <span style={{ fontWeight: 400 }}>(déjelo vacío para que sea una tarea propia)</span></label>
+        <label style={lbl}>Asignar a <span style={{ fontWeight: 400 }}>(déjalo vacío para que sea una tarea propia)</span></label>
         <SelectorPersonas valor={asignados} onChange={setAsignados} />
 
         <label style={lbl}>En conocimiento <span style={{ fontWeight: 400 }}>(quienes hacen el seguimiento: ven y comentan, no son responsables)</span></label>

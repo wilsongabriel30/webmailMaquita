@@ -162,3 +162,40 @@ def test_completar_revisa_la_evidencia():
 
     fuente = inspect.getsource(servicio.ServicioTareas.completar)
     assert "exigir_si_falta" in fuente
+
+
+def test_eliminar_tarea_borra_sus_archivos_del_disco(tmp_path, monkeypatch):
+    """Antes de la 1.25.1 se borraban las filas y los archivos quedaban huérfanos en disco."""
+    from app.tareas import servicio as srv
+
+    tid = uuid.uuid4()
+    carpeta = tmp_path / str(tid)
+    carpeta.mkdir()
+    (carpeta / "reporte").write_bytes(b"x")
+    otra = tmp_path / str(uuid.uuid4())
+    otra.mkdir()
+    monkeypatch.setattr(adjuntos, "CARPETA", tmp_path)
+
+    fila = {"id": tid, "created_by": "jefa@example.org", "asignados": [], "title": "T"}
+
+    async def obtener(db, t, u, **k):
+        return fila
+
+    async def emitir(*a, **k):
+        return None
+
+    monkeypatch.setattr(srv.servicio_tareas, "obtener", obtener)
+    monkeypatch.setattr(srv.avisos, "emitir", emitir)
+    hechos = []
+
+    class DB:
+        async def fetch(self, sql, *a):
+            return [{"card_id": tid}] if "task_adjuntos" in sql else []
+
+        async def execute(self, sql, *a):
+            hechos.append(sql)
+
+    asyncio.run(srv.servicio_tareas.eliminar(DB(), "jefa@example.org", tid))
+    assert any("DELETE FROM task_cards" in s for s in hechos)
+    assert not carpeta.exists()
+    assert otra.exists()
