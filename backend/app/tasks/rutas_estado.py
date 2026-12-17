@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from app.auth.dependencies import get_current_user
+from app.tareas.evidencia import FaltaEvidencia
 from app.tasks import estado_tarea
 from app.tasks.schemas import CardOut
 
@@ -40,5 +41,7 @@ async def cambiar_estado(
         )
     except estado_tarea.NoParticipa as e:
         raise HTTPException(status_code=403, detail=str(e))
+    except FaltaEvidencia as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))

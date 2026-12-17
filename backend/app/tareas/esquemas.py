@@ -44,6 +44,9 @@ class TareaAsignar(BaseModel):
     duracion_min: Optional[int] = (
         None  # tiempo estimado: tamaño del bloque en la agenda (16/12/2026)
     )
+    pide_evidencia: bool = (
+        False  # al completarla hay que entregar evidencia (17/12/2026)
+    )
 
 
 class TareaEditar(BaseModel):
@@ -60,6 +63,7 @@ class TareaEditar(BaseModel):
     quitar_recurrencia: bool = False
     activa_tarea_id: Optional[uuid.UUID] = None
     escalar_a: Optional[str] = None
+    pide_evidencia: Optional[bool] = None
 
 
 class CambioEstado(BaseModel):
@@ -119,6 +123,8 @@ class TareaOut(BaseModel):
     subtareas_total: int = 0
     subtareas_hechas: int = 0
     comentarios: int = 0
+    pide_evidencia: bool = False
+    evidencias: int = 0
     completada_por: Optional[str]
     completada_en: Optional[datetime]
     creada_en: datetime

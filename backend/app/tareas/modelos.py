@@ -2,7 +2,7 @@
 
 import asyncpg
 
-from app.tareas import archivo
+from app.tareas import archivo, evidencia
 
 DDL = """
 ALTER TABLE task_cards ADD COLUMN IF NOT EXISTS asignada        BOOLEAN NOT NULL DEFAULT FALSE;
@@ -78,3 +78,4 @@ async def asegurar_tablas(pool: asyncpg.Pool) -> None:
     from app.tareas import agenda
 
     await pool.execute(agenda.DDL)  # bloques de la agenda de tareas (16/12/2026)
+    await pool.execute(evidencia.DDL)  # evidencia al completar (17/12/2026)

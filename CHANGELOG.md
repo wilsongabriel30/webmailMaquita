@@ -7,6 +7,28 @@ y este proyecto sigue el [Versionado Semántico](https://semver.org/spec/v2.0.0.
 
 ## [Sin publicar]
 
+## [1.25.0] - 2026-12-17
+
+Evidencia al completar las tareas asignadas: un reporte, un correo enviado o un enlace del Drive.
+
+### Añadido
+- Tareas asignadas: casilla «Pide evidencia al completarla» al asignar (y en «Editar»). La heredan las tareas que se
+  repiten y las que pasan de una lista a tener seguimiento.
+- Tareas asignadas: sección «Evidencia» en el detalle con tres formas de entregarla: **subir un archivo** (hasta
+  10 MB, con antivirus), **elegir un correo** del buzón (se guarda una copia para que quien asignó la vea aunque no
+  le haya llegado) o **un enlace del Drive** (solo `https` y solo sitios de la casa) para lo que pesa más.
+- Tareas asignadas: aviso a quien asignó cuando se entrega evidencia; en las tarjetas, «Falta evidencia» o cuántas
+  evidencias tiene.
+
+### Cambiado
+- Tareas asignadas: una tarea que pide evidencia no se completa sin ella (por el botón, el tablero o la lista); quien
+  asignó sí puede cerrarla. Si no la pide, al completarla se pregunta si se quiere adjuntar evidencia.
+- La evidencia de una tarea completada queda como constancia: no se puede quitar. Los archivos de evidencia no se
+  mezclan con los archivos de apoyo.
+- Selector de correos («Adjuntar un correo»): textos con trato de tú.
+
+Migración: `2026-12-17-tareas-evidencia.sql` (también se aplica sola al arrancar el servidor).
+
 ## [1.24.0] - 2026-12-16
 
 Tareas asignadas para todo el personal, con supervisores, archivos de apoyo y agenda en el calendario; correo más

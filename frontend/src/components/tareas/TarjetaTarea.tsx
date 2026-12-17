@@ -48,6 +48,8 @@ export function TarjetaTarea({ tarea, onAbrir, compacta, arrastrable, atenuada, 
         {tarea.subtareas_total > 0 && <Dato icono={<IcoPasos />} title="Subtareas hechas">{tarea.subtareas_hechas}/{tarea.subtareas_total}</Dato>}
         {tarea.comentarios > 0 && <Dato icono={<IcoComentario />} title="Comentarios">{tarea.comentarios}</Dato>}
         {tarea.correo && <Dato icono={<IcoClip />} title={tarea.correo.subject}>correo</Dato>}
+        {tarea.pide_evidencia && (tarea.evidencias || 0) === 0 && tarea.estado !== 'completada' && <span style={{ color: '#ca5010' }} title="Pide evidencia al completarla">Falta evidencia</span>}
+        {(tarea.evidencias || 0) > 0 && <Dato icono={<IcoClip />} title="Evidencias entregadas">{tarea.evidencias} evidencia{tarea.evidencias === 1 ? '' : 's'}</Dato>}
         {tarea.aceptacion === 'rechazada' && <span style={{ color: '#a4262c', fontWeight: 600 }}>Rechazada</span>}
         {tarea.aceptacion === 'sin_responder' && tarea.estado !== 'completada' && tarea.estado !== 'espera' && <span style={{ color: '#c19c00' }}>Sin aceptar</span>}
         {tarea.escalado_en && <span style={{ color: '#a4262c', display: 'inline-flex', alignItems: 'center', gap: 4 }}><IcoEscalada />escalada</span>}

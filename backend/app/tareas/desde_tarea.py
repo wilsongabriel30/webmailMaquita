@@ -66,7 +66,8 @@ async def convertir(svc, db, redis, user: str, card_id, d: TareaAsignar):
                   completed = FALSE, completed_by = NULL, completed_at = NULL,
                   title = $3, description = $4, due_date = $5, priority = $6, etiquetas = $7::jsonb,
                   recurrence = $8, activa_tarea_id = $9, escalar_a = $10, assigned_to = $11,
-                  creada_por = COALESCE(creada_por, created_by), created_by = $12, updated_at = NOW()
+                  creada_por = COALESCE(creada_por, created_by), created_by = $13, updated_at = NOW(),
+                  pide_evidencia = $12
             WHERE id = $1""",
         card_id,
         estado,
@@ -79,6 +80,7 @@ async def convertir(svc, db, redis, user: str, card_id, d: TareaAsignar):
         d.activa_tarea_id,
         (d.escalar_a or "").lower() or None,
         asignados[0],
+        bool(d.pide_evidencia),
         user,
     )
     # Quienes la tenían asignada en la lista y ya no están, salen; los nuevos entran.
