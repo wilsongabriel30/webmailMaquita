@@ -123,4 +123,14 @@ async def borrar_adjunto(
 ):
     db = _db(request)
     row = await _adjunto_visible(db, adjunto_id, user, "borrar")
+    if await db.fetchval(
+        """SELECT 1 FROM task_evidencias e JOIN task_cards c ON c.id = e.card_id
+            WHERE e.adjunto_id = $1 AND c.completed""",
+        adjunto_id,
+    ):
+        # Evidencia de una tarea ya completada: queda como constancia (17/12/2026).
+        raise HTTPException(
+            status_code=409,
+            detail="Es evidencia de una tarea completada: queda como constancia",
+        )
     await adjuntos.borrar(db, row)

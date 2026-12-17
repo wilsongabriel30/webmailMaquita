@@ -13,6 +13,7 @@ from app.tareas import (
     conocimiento,
     cumplimiento,
     desde_tarea,
+    evidencia,
     jornada,
     personal_activo,
 )
@@ -48,6 +49,8 @@ def _redis(r: Request):
 
 
 def _http(e):
+    if isinstance(e, evidencia.FaltaEvidencia):
+        return HTTPException(409, str(e))
     if isinstance(e, LookupError):
         return HTTPException(404, str(e))
     if isinstance(e, PermissionError):
@@ -359,3 +362,9 @@ def _com(r):
         menciones=json.loads(m) if isinstance(m, str) else list(m or []),
         creado_en=r["creado_en"],
     )
+
+
+# Evidencia al completar (17/12/2026): rutas en su propio módulo.
+from app.tareas.rutas_evidencia import router as _rutas_evidencia  # noqa: E402
+
+router.include_router(_rutas_evidencia)

@@ -39,6 +39,7 @@ export function AsignarTareaDialogo({ abierto, onCerrar, onCreada, correo, titul
   const [activaTareaId, setActivaTareaId] = useState('');
   const [misAsignadas, setMisAsignadas] = useState<Tarea[]>([]);
   const [escalarA, setEscalarA] = useState<string[]>([]);
+  const [pideEvidencia, setPideEvidencia] = useState(false);
   const [masOpciones, setMasOpciones] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
@@ -48,7 +49,7 @@ export function AsignarTareaDialogo({ abierto, onCerrar, onCreada, correo, titul
     setTitulo(desde?.titulo || tituloInicial || (correo?.subject ? correo.subject.replace(/^(re|rv|fwd?|fw):\s*/i, '') : ''));
     setDescripcion(desde?.descripcion || descripcionInicial || (correo ? `Correo de ${correo.from || ''}: «${correo.subject || ''}»` : ''));
     setAsignados(desde?.asignados || []); setPlazo(plazoDe(desde?.plazo)); setPrioridad('medium'); setEtiquetas(''); setSubtareas(''); setRecurrencia('');
-    setEnEspera(false); setActivaTareaId(''); setEscalarA([]); setMasOpciones(false); setError(''); setArchivos([]); setConocimiento([]); setDuracion(60);
+    setEnEspera(false); setActivaTareaId(''); setEscalarA([]); setPideEvidencia(false); setMasOpciones(false); setError(''); setArchivos([]); setConocimiento([]); setDuracion(60);
     tareasApi.asignadasPorMi().then(setMisAsignadas).catch(() => setMisAsignadas([]));
   }, [abierto, correo, tituloInicial, descripcionInicial, desde]);
 
@@ -65,7 +66,7 @@ export function AsignarTareaDialogo({ abierto, onCerrar, onCreada, correo, titul
         etiquetas: etiquetas.split(',').map(s => s.trim()).filter(Boolean),
         subtareas: subtareas.split('\n').map(s => s.trim()).filter(Boolean),
         recurrencia: recurrencia || null, en_espera: enEspera && !!activaTareaId, activa_tarea_id: activaTareaId || null,
-        escalar_a: escalarA[0] || null, correo: correo || null,
+        escalar_a: escalarA[0] || null, correo: correo || null, pide_evidencia: pideEvidencia,
       };
       const t = desde ? await tareasApi.desdeTarea(desde.id, datos) : await tareasApi.asignar(datos);
       if (archivos.length) {
@@ -113,6 +114,10 @@ export function AsignarTareaDialogo({ abierto, onCerrar, onCreada, correo, titul
             style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }} />
         </label>
         {archivos.length > 0 && <div style={{ fontSize: 12, color: '#605e5c', marginTop: 4 }}>{archivos.map(a => a.name).join(', ')}</div>}
+        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, marginTop: 10, cursor: 'pointer' }}>
+          <input type="checkbox" checked={pideEvidencia} onChange={e => setPideEvidencia(e.target.checked)} style={{ marginTop: 3 }} />
+          <span><b>Pide evidencia al completarla</b><br /><span style={{ fontSize: 12, color: '#605e5c' }}>Un reporte o archivo pequeño, un correo enviado o un enlace del Drive Maquita. Sin evidencia no se puede completar.</span></span>
+        </label>
 
         {/* Lo básico arriba; lo demás, plegado (fase 2 de la unificación, 05/11/2026). */}
         <button type="button" aria-expanded={masOpciones} onClick={() => setMasOpciones(v => !v)} style={{ background: 'none', border: 'none', color: '#0078d4', cursor: 'pointer', padding: 0, marginTop: 10, fontSize: 13 }}>

@@ -18,6 +18,13 @@ import { fechaCortaLista } from '../../lib/fechaLegible';
 interface Props {
   onCerrar: () => void;
   onElegir: (correos: CorreoAAdjuntar[]) => void;
+  /** Para usarlo fuera del redactor (p. ej. evidencia de una tarea, 17/12/2026). */
+  titulo?: string;
+  ayuda?: string;
+  textoBoton?: string;
+  carpetaInicial?: string;
+  /** Solo se puede marcar un correo. */
+  unoSolo?: boolean;
 }
 
 const POR_PAGINA = 30;
@@ -36,10 +43,10 @@ function fecha(m: MessageSummary): string {
   return isNaN(d.getTime()) ? '' : fechaCortaLista(d);
 }
 
-export function SelectorCorreoAdjunto({ onCerrar, onElegir }: Props) {
+export function SelectorCorreoAdjunto({ onCerrar, onElegir, titulo = 'Adjuntar un correo', ayuda, textoBoton = 'Adjuntar', carpetaInicial, unoSolo }: Props) {
   const carpetas = useMailStore(s => s.folders);
   const carpetaActual = useMailStore(s => s.currentFolder);
-  const [carpeta, setCarpeta] = useState(carpetaActual || 'INBOX');
+  const [carpeta, setCarpeta] = useState(carpetaInicial || carpetaActual || 'INBOX');
   const [texto, setTexto] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [pagina, setPagina] = useState(1);
@@ -86,7 +93,7 @@ export function SelectorCorreoAdjunto({ onCerrar, onElegir }: Props) {
   const claveDe = (m: MessageSummary) => `${m.folder || carpeta}:${m.uid}`;
   const alternar = (m: MessageSummary) => {
     setSel(prev => {
-      const n = new Map(prev);
+      const n = unoSolo ? new Map(Array.from(prev).filter(([k]) => k === claveDe(m))) : new Map(prev);
       const k = claveDe(m);
       if (n.has(k)) n.delete(k); else n.set(k, m);
       return n;
@@ -112,11 +119,11 @@ export function SelectorCorreoAdjunto({ onCerrar, onElegir }: Props) {
   const nSel = sel.size;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4" onClick={onCerrar} role="dialog" aria-modal="true" aria-label="Adjuntar un correo">
+    <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4" onClick={onCerrar} role="dialog" aria-modal="true" aria-label={titulo}>
       <div className="bg-white dark:bg-[#252423] rounded-lg shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <div className="px-4 py-3 border-b border-[#edebe9] dark:border-[#3b3a39]">
-          <div className="font-semibold text-[#323130] dark:text-[#e0e0e0]">Adjuntar un correo</div>
-          <p className="text-[12px] text-[#605e5c] dark:text-[#a19f9d]">El correo elegido viaja completo como archivo .eml, con sus propios adjuntos. Marque uno o varios.</p>
+          <div className="font-semibold text-[#323130] dark:text-[#e0e0e0]">{titulo}</div>
+          <p className="text-[12px] text-[#605e5c] dark:text-[#a19f9d]">{ayuda ?? 'El correo elegido viaja completo como archivo .eml, con sus propios adjuntos. Marca uno o varios.'}</p>
         </div>
 
         <div className="px-4 py-2 flex flex-wrap gap-2 items-center border-b border-[#f3f2f1] dark:border-[#3b3a39]">
@@ -133,7 +140,7 @@ export function SelectorCorreoAdjunto({ onCerrar, onElegir }: Props) {
         </div>
 
         <div className="flex-1 overflow-y-auto min-h-[240px]">
-          {error && <p className="p-6 text-center text-[13px] text-[#a4262c]">No se pudo cargar la carpeta. Intente de nuevo.</p>}
+          {error && <p className="p-6 text-center text-[13px] text-[#a4262c]">No se pudo cargar la carpeta. Intenta de nuevo.</p>}
           {!error && !cargando && correos.length === 0 && (
             <p className="p-6 text-center text-[13px] text-[#605e5c] dark:text-[#a19f9d]">{busqueda ? 'Ningún correo coincide con la búsqueda.' : 'La carpeta está vacía.'}</p>
           )}
@@ -161,12 +168,12 @@ export function SelectorCorreoAdjunto({ onCerrar, onElegir }: Props) {
         </div>
 
         <div className="px-4 py-2 border-t border-[#edebe9] dark:border-[#3b3a39] flex justify-between items-center">
-          <span className="text-xs text-[#605e5c] dark:text-[#a19f9d]">{nSel > 0 ? `${nSel} correo${nSel > 1 ? 's' : ''} marcado${nSel > 1 ? 's' : ''}` : 'Marque los correos que quiere adjuntar'}</span>
+          <span className="text-xs text-[#605e5c] dark:text-[#a19f9d]">{nSel > 0 ? `${nSel} correo${nSel > 1 ? 's' : ''} marcado${nSel > 1 ? 's' : ''}` : (unoSolo ? 'Marca el correo' : 'Marca los correos que quieres adjuntar')}</span>
           <div className="flex gap-2">
             <button type="button" onClick={onCerrar} className="px-3 py-1.5 rounded text-sm text-[#323130] dark:text-[#e0e0e0] hover:bg-[#f3f2f1] dark:hover:bg-[#3b3a39]">Cancelar</button>
             <button type="button" onClick={adjuntar} disabled={nSel === 0}
               className="px-3 py-1.5 rounded text-sm font-semibold bg-[#0078d4] text-white hover:bg-[#106ebe] disabled:opacity-50">
-              Adjuntar{nSel > 0 ? ` (${nSel})` : ''}
+              {textoBoton}{nSel > 0 && !unoSolo ? ` (${nSel})` : ''}
             </button>
           </div>
         </div>

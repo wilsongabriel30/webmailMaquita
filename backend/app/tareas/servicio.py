@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.core.sanitize import sanitize_html, strip_html
-from app.tareas import archivo, avisos, conocimiento
+from app.tareas import archivo, avisos, conocimiento, evidencia
 from app.tareas.agenda import (  # bloques en la «Agenda de tareas» (16/12/2026)
     remove_task_from_calendar,
     sync_task_to_calendar,
@@ -38,6 +38,7 @@ SELECT c.*, COALESCE(a.asignados, '{}') AS asignados,
        (SELECT count(*) FROM task_steps s WHERE s.card_id = c.id) AS st_total,
        (SELECT count(*) FROM task_steps s WHERE s.card_id = c.id AND s.completed) AS st_hechas,
        (SELECT count(*) FROM task_comentarios k WHERE k.card_id = c.id) AS n_com,
+       (SELECT count(*) FROM task_evidencias e WHERE e.card_id = c.id) AS n_evid,
        (SELECT p.id FROM task_cards p WHERE p.activa_tarea_id = c.id LIMIT 1) AS activa_a
 FROM task_cards c
 LEFT JOIN (SELECT card_id, array_agg(email ORDER BY asignado_en) AS asignados FROM task_asignados GROUP BY card_id) a
@@ -107,6 +108,8 @@ def a_salida(row) -> TareaOut:
         subtareas_total=row["st_total"],
         subtareas_hechas=row["st_hechas"],
         comentarios=row["n_com"],
+        pide_evidencia=bool(row.get("pide_evidencia")),
+        evidencias=row.get("n_evid") or 0,
         completada_por=row["completed_by"],
         completada_en=row["completed_at"],
         creada_en=row["created_at"],
@@ -220,13 +223,14 @@ class ServicioTareas:
         estado = "espera" if d.en_espera else "pendiente"
         await db.execute(
             """UPDATE task_cards SET asignada = TRUE, estado = $2, etiquetas = $3::jsonb, correo_ref = $4::jsonb,
-                            activa_tarea_id = $5, escalar_a = $6 WHERE id = $1""",
+                            activa_tarea_id = $5, escalar_a = $6, pide_evidencia = $7 WHERE id = $1""",
             card.id,
             estado,
             json.dumps(d.etiquetas),
             json.dumps(d.correo.model_dump(by_alias=True)) if d.correo else None,
             d.activa_tarea_id,
             (d.escalar_a or "").lower() or None,
+            bool(d.pide_evidencia),
         )
         for a in asignados:
             await db.execute(
@@ -323,6 +327,8 @@ class ServicioTareas:
             s("activa_tarea_id", d.activa_tarea_id)
         if d.escalar_a is not None:
             s("escalar_a", d.escalar_a.lower() or None)
+        if d.pide_evidencia is not None:
+            s("pide_evidencia", bool(d.pide_evidencia))
         if sets:
             sets.append("updated_at = NOW()")
             await db.execute(
@@ -477,6 +483,7 @@ class ServicioTareas:
     # ---------- completar → recurrencia + cadena ----------
     async def completar(self, db, redis, user, tarea_id):
         row = await self.obtener(db, tarea_id, user)
+        await evidencia.exigir_si_falta(db, row, user)
         await _aceptar_sin_pedirlo(db, row, user)
         await db.execute(
             """UPDATE task_cards SET completed = TRUE, estado = 'completada', completed_by = $2, completed_at = NOW(),
@@ -553,6 +560,7 @@ class ServicioTareas:
             etiquetas=_lista(row["etiquetas"]),
             recurrencia=rec,
             escalar_a=row["escalar_a"],
+            pide_evidencia=bool(row.get("pide_evidencia")),
         )
         pasos = await db.fetch(
             "SELECT title FROM task_steps WHERE card_id = $1 ORDER BY position",

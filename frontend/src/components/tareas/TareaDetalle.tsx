@@ -1,7 +1,8 @@
 // Panel de detalle: estado, aceptar/rechazar, subtareas (task_steps), comentarios con @menciones, correo enlazado,
-// cadena, recurrencia y escalamiento. Quien asignó puede editar plazo/prioridad/asignados y eliminar.
-import { useEffect, useState } from 'react';
+// cadena, recurrencia, escalamiento y evidencia al completar (17/12/2026). Quien asignó puede editar plazo/prioridad/asignados y eliminar.
+import { useEffect, useRef, useState } from 'react';
 import { tareasApi } from './api';
+import { EvidenciaTarea, type EvidenciaTareaRef } from './EvidenciaTarea';
 import { SelectorPersonas } from './SelectorPersonas';
 import { Semaforo } from './TarjetaTarea';
 import { Dato, IcoCalendario, IcoClip, IcoRepetir } from './IconosSeguimiento';
@@ -45,11 +46,15 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
   const [prioridad, setPrioridad] = useState(tarea.prioridad);
   const [recurrencia, setRecurrencia] = useState(tarea.recurrencia || '');
   const [escalarA, setEscalarA] = useState<string[]>(tarea.escalar_a ? [tarea.escalar_a] : []);
+  const [pideEvidencia, setPideEvidencia] = useState(!!tarea.pide_evidencia);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
+  // Al completar sin evidencia: se pregunta si quiere adjuntarla (o se exige, si la tarea la pide).
+  const [preguntaEvidencia, setPreguntaEvidencia] = useState(false);
+  const evidencia = useRef<EvidenciaTareaRef>(null);
 
   useEffect(() => { tareasApi.comentarios(tarea.id).then(setComentarios).catch(() => setComentarios([])); }, [tarea.id, tarea.comentarios]);
-  useEffect(() => { setAsignados(tarea.asignados); setPrioridad(tarea.prioridad); setRecurrencia(tarea.recurrencia || ''); setEscalarA(tarea.escalar_a ? [tarea.escalar_a] : []); setPlazo(plazoLocal(tarea.plazo)); }, [tarea]);
+  useEffect(() => { setAsignados(tarea.asignados); setPrioridad(tarea.prioridad); setRecurrencia(tarea.recurrencia || ''); setEscalarA(tarea.escalar_a ? [tarea.escalar_a] : []); setPlazo(plazoLocal(tarea.plazo)); setPideEvidencia(!!tarea.pide_evidencia); setPreguntaEvidencia(false); }, [tarea]);
 
   const ejecutar = async (fn: () => Promise<Tarea | void>) => {
     setOcupado(true); setError('');
@@ -61,13 +66,22 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
   const guardarEdicion = () => ejecutar(async () => {
     if (plazo && fueraDeJornada(plazo)) throw new Error(MENSAJE_JORNADA);
     const t = await tareasApi.editar(tarea.id, { asignados, conocimiento, duracion_min: duracion, plazo: plazo ? new Date(plazo).toISOString() : null, quitar_plazo: !plazo, prioridad,
-      recurrencia: recurrencia || null, quitar_recurrencia: !recurrencia, escalar_a: escalarA[0] || '' });
+      recurrencia: recurrencia || null, quitar_recurrencia: !recurrencia, escalar_a: escalarA[0] || '', pide_evidencia: pideEvidencia });
     setEditando(false); return t;
   });
   // Borrar es para siempre (con historial y comentarios): si solo estorba, mejor quitarla del tablero (se archiva).
   const eliminar = () => { if (!confirm(tarea.estado === 'completada'
     ? '¿Eliminarla para siempre, con su historial y comentarios? Para que solo deje de verse, usa «Quitar del tablero»: se archiva sin borrarse.'
     : '¿Eliminar esta tarea para todos? Se borra con su historial y comentarios, y no se puede deshacer.')) return; ejecutar(async () => { await tareasApi.eliminar(tarea.id); onCambio(null); onCerrar(); }); };
+  const sinEvidencia = (tarea.evidencias || 0) === 0;
+  // Quien la recibió y no entregó evidencia: si la tarea la pide, primero la evidencia; si no, se le ofrece.
+  const completar = () => {
+    if (soyAsignado && sinEvidencia && !preguntaEvidencia) { setPreguntaEvidencia(true); return; }
+    setPreguntaEvidencia(false);
+    ejecutar(() => tareasApi.completar(tarea.id));
+  };
+  const irAEvidencia = () => { setPreguntaEvidencia(false); evidencia.current?.enfocar(); };
+  const recargar = () => ejecutar(() => tareasApi.obtener(tarea.id));
   const abrirCorreo = () => { if (tarea.correo) window.location.href = `/webmail/?folder=${encodeURIComponent(tarea.correo.folder)}&uid=${tarea.correo.uid}`; };
 
   // En el celular el detalle ocupa toda la pantalla; si no, quedaba cortado junto a la lista (16/12/2026).
@@ -83,6 +97,7 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
         <Semaforo tarea={tarea} /><Dato icono={<IcoCalendario />}>{fechaCorta(tarea.plazo)}</Dato><span>{PRIORIDAD_NOMBRE[tarea.prioridad]}</span>
         <span style={{ background: '#f3f2f1', borderRadius: 10, padding: '1px 7px' }}>{ESTADO_NOMBRE[tarea.estado]}</span>
         {tarea.recurrencia && <Dato icono={<IcoRepetir />}>{RECURRENCIAS.find(r => r.valor === tarea.recurrencia)?.nombre}</Dato>}
+        {tarea.pide_evidencia && <span style={{ color: sinEvidencia && tarea.estado !== 'completada' ? '#ca5010' : '#107c10' }}>{sinEvidencia ? 'Pide evidencia' : 'Con evidencia'}</span>}
       </div>
       <div style={{ fontSize: 13, marginTop: 8 }}><b>Asignada a:</b> {tarea.asignados.map(nombreDe).join(', ')} · <b>por:</b> {nombreDe(tarea.asignado_por)}{tarea.creada_por && <> · <b>creada por:</b> {nombreDe(tarea.creada_por)}</>}{tarea.estado === 'completada' && tarea.completada_por && <> · <b>completada por:</b> {nombreDe(tarea.completada_por)}{tarea.asignados.includes(tarea.completada_por) ? '' : ' (no la persona asignada)'}</>}{(tarea.conocimiento || []).length > 0 && <> · <b>en conocimiento:</b> {(tarea.conocimiento || []).map(nombreDe).join(', ')}</>}</div>
       {tarea.aceptacion === 'aceptada' && <div style={{ fontSize: 12, color: '#107c10', marginTop: 4 }}>Aceptada por el asignado</div>}
@@ -102,12 +117,24 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
         </>}
         {tarea.estado !== 'completada' && tarea.estado !== 'espera' && (soyAsignado || soyAsignador) && <>
           {tarea.estado !== 'en_curso' && <button disabled={ocupado} style={btn} onClick={() => ejecutar(() => tareasApi.estado(tarea.id, 'en_curso'))}>En curso</button>}
-          <button disabled={ocupado} style={{ ...primario, background: '#107c10' }} onClick={() => ejecutar(() => tareasApi.completar(tarea.id))}>Completar</button>
+          <button disabled={ocupado} style={{ ...primario, background: '#107c10' }} onClick={completar}>Completar</button>
         </>}
         {tarea.estado === 'completada' && (soyAsignado || soyAsignador) && <button disabled={ocupado} style={btn} onClick={() => ejecutar(() => tareasApi.estado(tarea.id, 'pendiente'))}>Reabrir</button>}
         {soyAsignador && <button style={btn} onClick={() => setEditando(v => !v)}>Editar</button>}
         {soyAsignador && <button style={{ ...btn, color: '#a4262c' }} onClick={eliminar}>Eliminar</button>}
       </div>
+      {preguntaEvidencia && (
+        <div role="alert" style={{ background: tarea.pide_evidencia ? '#fff4ce' : '#eff6fc', borderRadius: 6, padding: '8px 10px', marginTop: 8, fontSize: 13 }}>
+          {tarea.pide_evidencia
+            ? <>Esta tarea pide evidencia. Antes de completarla sube un archivo, elige un correo o pon un enlace del Drive.
+                <div style={{ marginTop: 6 }}><button style={primario} onClick={irAEvidencia}>Adjuntar evidencia</button></div></>
+            : <>¿Quieres adjuntar evidencia (un reporte, un correo o un enlace del Drive)?
+                <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                  <button style={primario} onClick={irAEvidencia}>Adjuntar evidencia</button>
+                  <button disabled={ocupado} style={btn} onClick={completar}>Completar sin evidencia</button>
+                </div></>}
+        </div>
+      )}
       {rechazando && (
         <div style={{ marginTop: 8 }}>
           <input value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Motivo del rechazo" style={inp} />
@@ -128,6 +155,9 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
           <label style={lbl}>Repetir</label>
           <select value={recurrencia} onChange={e => setRecurrencia(e.target.value)} style={inp}>{RECURRENCIAS.map(r => <option key={r.valor} value={r.valor}>{r.nombre}</option>)}</select>
           <label style={lbl}>Jefe para escalamiento</label><SelectorPersonas valor={escalarA} onChange={setEscalarA} multiple={false} placeholder="Opcional" />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginTop: 10 }}>
+            <input type="checkbox" checked={pideEvidencia} onChange={e => setPideEvidencia(e.target.checked)} />Pide evidencia al completarla
+          </label>
           <button disabled={ocupado} style={{ ...primario, marginTop: 10 }} onClick={guardarEdicion}>Guardar cambios</button>
         </div>
       )}
@@ -142,6 +172,8 @@ export function TareaDetalle({ tarea, yo, onCerrar, onCambio }: Props) {
         </div>)}
       <label style={lbl}>Archivos de apoyo</label>
       <AdjuntosTarea cardId={tarea.id} onCambio={() => {}} puedeQuitar={soyAsignador} puedeAgregar={soyAsignado || soyAsignador} />
+      <EvidenciaTarea ref={evidencia} tarea={tarea} yo={yo} onCambio={recargar} />
+
       <label style={lbl}>Subtareas</label>
       <StepsList cardId={tarea.id} soloLectura={!soyAsignado && !soyAsignador} puedeQuitar={soyAsignador} />
 

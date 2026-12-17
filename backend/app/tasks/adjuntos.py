@@ -65,8 +65,12 @@ def _adjunto(row) -> Adjunto:
 
 
 async def de_tarea(db, card_id) -> list[Adjunto]:
+    # La evidencia (17/12/2026) tiene su propia sección: no se mezcla con los archivos de apoyo.
     rows = await db.fetch(
-        "SELECT * FROM task_adjuntos WHERE card_id = $1 ORDER BY creado_en", card_id
+        """SELECT * FROM task_adjuntos a WHERE a.card_id = $1
+              AND NOT EXISTS (SELECT 1 FROM task_evidencias e WHERE e.adjunto_id = a.id)
+            ORDER BY a.creado_en""",
+        card_id,
     )
     return [_adjunto(r) for r in rows]
 

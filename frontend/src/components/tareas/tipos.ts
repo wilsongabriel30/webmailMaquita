@@ -33,6 +33,10 @@ export interface Tarea {
   subtareas_total: number;
   subtareas_hechas: number;
   comentarios: number;
+  /** Quien asignó pide evidencia al completarla (archivo pequeño, correo o enlace del Drive). */
+  pide_evidencia?: boolean;
+  /** Cuántas evidencias se entregaron. */
+  evidencias?: number;
   completada_por: string | null;
   completada_en: string | null;
   creada_en: string;
@@ -40,6 +44,19 @@ export interface Tarea {
 }
 
 export interface Persona { email: string; nombre: string; departamento: string; cargo: string }
+/** Evidencia de una tarea: archivo pequeño, copia de un correo o enlace del Drive Maquita. */
+export interface Evidencia {
+  id: string;
+  tipo: 'archivo' | 'correo' | 'enlace';
+  titulo: string;
+  url?: string | null;
+  adjunto_id?: string | null;
+  tamano?: number | null;
+  correo?: { asunto?: string; de?: string; para?: string; fecha?: string } | null;
+  nota: string;
+  subido_por: string;
+  creado_en: string;
+}
 export interface Comentario { id: string; autor: string; texto: string; menciones: string[]; creado_en: string }
 
 export const ESTADO_NOMBRE: Record<Estado, string> = {

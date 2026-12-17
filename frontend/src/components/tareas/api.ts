@@ -3,7 +3,7 @@
 // recibía 401 y mostraba «Nada pendiente por aquí» como si no hubiera tareas. Estas rutas no tienen caché de lectura
 // en el cliente, así que siempre se ve el estado vivo.
 import { api } from '../../api/client';
-import type { Tarea, Persona, Comentario } from './tipos';
+import type { Tarea, Persona, Comentario, Evidencia } from './tipos';
 
 const B = '/tareas';
 
@@ -27,5 +27,10 @@ export const tareasApi = {
   comentarios: (id: string) => api.get<Comentario[]>(`${B}/${id}/comentarios`),
   comentar: (id: string, texto: string) => api.post<Comentario>(`${B}/${id}/comentarios`, { texto }),
   nombres: () => api.get<Record<string, string>>(`${B}/nombres`),
+  // Evidencia al completar (17/12/2026). El archivo sube con FormData (ver EvidenciaTarea.tsx).
+  evidencias: (id: string) => api.get<Evidencia[]>(`${B}/${id}/evidencias`),
+  evidenciaEnlace: (id: string, url: string, titulo = '') => api.post<Evidencia>(`${B}/${id}/evidencias/enlace`, { url, titulo }),
+  evidenciaCorreo: (id: string, carpeta: string, uid: number) => api.post<Evidencia>(`${B}/${id}/evidencias/correo`, { carpeta, uid }),
+  quitarEvidencia: (id: string, evidenciaId: string) => api.del<void>(`${B}/${id}/evidencias/${evidenciaId}`),
   personas: (q: string) => api.get<Persona[]>(`${B}/personas?q=${encodeURIComponent(q)}`),
 };
