@@ -325,9 +325,16 @@ def _build_attachment_part(att: EmailAttachment) -> MIMEBase:
     return part
 
 
-async def send_email(email_data: OutgoingEmail, password: str) -> dict:
+async def send_email(email_data: OutgoingEmail, password: str, tramos=None) -> dict:
+    """Entrega el correo por SMTP (587 + STARTTLS + AUTH).
+
+    `tramos` (opcional, `Tramos` de tramos_envio) mide cada paso por separado (17/12/2026): armar el
+    MIME, conectar + STARTTLS, autenticar y entregar los datos (en este último esperan los milters
+    de Postfix). Antes era una sola llamada a `aiosmtplib.send`, que hace exactamente lo mismo.
+    """
     settings = get_settings()
     msg = build_mime_message(email_data)
+    _marcar(tramos, "smtp_mime")
     all_recipients = list(email_data.to) + email_data.cc + email_data.bcc
 
     import ssl
@@ -352,25 +359,43 @@ async def send_email(email_data: OutgoingEmail, password: str) -> dict:
     opciones_dsn = (
         ["NOTIFY=SUCCESS,FAILURE"] if email_data.request_delivery_receipt else None
     )
-    await aiosmtplib.send(
-        msg,
+    # Mismos pasos que aiosmtplib.send (connect + STARTTLS, login, send_message, quit), por separado
+    # para medirlos. Sin usuario/clave en el constructor, connect() no autentica: lo hace login().
+    smtp = aiosmtplib.SMTP(
         hostname=settings.smtp_host,
         port=settings.smtp_port,
-        username=auth_user,
-        password=password,
         start_tls=True,
         tls_context=tls_context,
-        recipients=all_recipients,
-        rcpt_options=opciones_dsn,
-        mail_options=["RET=HDRS"] if opciones_dsn else None,
         timeout=SMTP_ENVIO_TIMEOUT_S,
     )
+    await smtp.connect()
+    try:
+        _marcar(tramos, "smtp_conexion")
+        await smtp.login(auth_user, password)
+        _marcar(tramos, "smtp_auth")
+        await smtp.send_message(
+            msg,
+            recipients=all_recipients,
+            rcpt_options=opciones_dsn,
+            mail_options=["RET=HDRS"] if opciones_dsn else None,
+        )
+        _marcar(tramos, "smtp_datos")
+    finally:
+        try:
+            await smtp.quit()
+        except Exception:  # noqa: BLE001
+            smtp.close()
 
     return {
         "message_id": msg["Message-ID"],
         "status": "sent",
         "raw_message": msg.as_string(),
     }
+
+
+def _marcar(tramos, nombre: str) -> None:
+    if tramos is not None:
+        tramos.marca(nombre)
 
 
 def build_draft_message(email_data: OutgoingEmail) -> str:
