@@ -7,6 +7,20 @@ y este proyecto sigue el [Versionado Semántico](https://semver.org/spec/v2.0.0.
 
 ## [Sin publicar]
 
+## [1.25.2] - 2026-12-17
+
+### Añadido
+- Envío: el registro `ENVIO_TRAMOS` parte el antiguo tramo `smtp_y_enviados` en sus pasos reales:
+  `armado`, `smtp_mime`, `smtp_conexion` (TCP + STARTTLS), `smtp_auth`, `smtp_datos` (entrega; aquí esperan los
+  milters de Postfix), `enviados` (copia en Enviados por IMAP) y `borrador`; y añade `envio_id`, `dest`
+  (destinatarios), `adjuntos` y `kb`. Pedido de la app Teams Maquita (envíos de 15 s o más).
+- `GET /api/mail/send-segundo-plano/<id>`: mientras va «enviando», devuelve también `paso`, `paso_texto` y
+  `paso_desde` (en qué paso va el envío). Se guarda aparte (`<clave>:paso`), sin pisar el estado final.
+
+### Cambiado
+- `smtp_client.send_email`: la sesión SMTP se abre paso a paso (connect, login, send_message, quit) en vez de
+  `aiosmtplib.send`, para medir cada uno; mismos parámetros, tiempo máximo y DSN.
+
 ## [1.25.1] - 2026-12-17
 
 Arreglos vistos en la prueba completa de la evidencia (17/12/2026).

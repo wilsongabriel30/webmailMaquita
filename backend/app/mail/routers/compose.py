@@ -486,6 +486,11 @@ async def send(
             except Exception:
                 pass  # fail-open: el escaner no debe romper el envio
         _tr.marca("antimalware")
+        _tr.datos(
+            dest=len(all_rcpts),
+            adjuntos=len(attachments),
+            kb=sum(len(a.get("content") or b"") for a in attachments) // 1024,
+        )
         try:
             result = await send_and_save(
                 imap=imap_remitente or imap,
@@ -509,8 +514,10 @@ async def send(
                 request_read_receipt=body.request_read_receipt,
                 request_delivery_receipt=body.request_delivery_receipt,
                 importance=body.importance,
+                tramos=_tr,
             )
         except Exception as smtp_err:
+            _tr.datos(error=type(smtp_err).__name__)
             import logging
 
             logging.getLogger("compose").error(
@@ -548,7 +555,6 @@ async def send(
             all_recipients.extend(body.cc)
         if body.bcc:
             all_recipients.extend(body.bcc)
-        _tr.marca("smtp_y_enviados")
         await _save_sent_recipients(db, username, all_recipients)
 
         return result
