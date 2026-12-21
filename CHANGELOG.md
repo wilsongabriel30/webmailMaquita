@@ -7,6 +7,14 @@ y este proyecto sigue el [Versionado Semántico](https://semver.org/spec/v2.0.0.
 
 ## [Sin publicar]
 
+## [1.25.4] - 2026-12-21
+
+### Seguridad
+- Dependencias de compilación al día (alertas de Dependabot): vite del panel de administración 8.3.5 → 8.4.5
+  (fallo del servidor de desarrollo; no estaba en uso), cross-spawn 7.0.6 → 7.1.2 y minimatch 11.0.5 → 11.0.21
+  (herramientas de revisión de código). Solo cambian `package.json`/`package-lock.json`: lo que se publica no cambia.
+  Los dos frontales compilan igual. css-what (vía vite-plugin-sri) queda pendiente: solo actúa al compilar.
+
 ## [1.25.3] - 2026-12-21
 
 ### Corregido
