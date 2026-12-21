@@ -78,8 +78,13 @@ def construir(
     asunto: str,
     enviado: datetime | None,
     marca: str,
+    copia_remitente: bool = True,
 ) -> OutgoingEmail:
-    """El correo de aviso, como respuesta dentro de la conversación original."""
+    """El correo de aviso, como respuesta dentro de la conversación original.
+
+    `copia_remitente`: el remitente recibe copia oculta como constancia. Al retirar un correo con
+    varios destinatarios externos, solo el primer aviso la lleva (antes llegaba una copia por cada
+    destinatario y se llenaba el buzón; 16/12/2026)."""
     asunto = (asunto or "").strip() or SIN_ASUNTO
     cuando = f" el {enviado:%d/%m/%Y} a las {enviado:%H:%M}" if enviado else ""
     texto = (
@@ -103,7 +108,7 @@ Aviso automático del correo de {html.escape(marca)}, enviado a solicitud de {ht
     return OutgoingEmail(
         from_addr=remitente,
         to=[destinatario],
-        bcc=[remitente],
+        bcc=[remitente] if copia_remitente else [],
         subject=asunto_respuesta(asunto),
         html_body=cuerpo,
         text_body=texto,

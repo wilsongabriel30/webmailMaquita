@@ -12,8 +12,9 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from app.auth.dependencies import get_current_user
 from app.core.session import get_imap_login_user, get_user_password
 from app.mail.clients.imap_client import get_imap_connection
-from app.mail.clients.smtp_client import OutgoingEmail
+from app.mail.clients.smtp_client import EmailAttachment, OutgoingEmail
 from app.mail.firmas import preparar_envio
+from app.mail.imagenes_cuerpo import incrustar_imagenes_data
 from app.mail.schemas.messages import ComposeRequest, DraftRequest, ScheduleRequest
 from app.mail.services import borrador_cadena
 from app.mail.services.adjuntos_borrador import (
@@ -486,6 +487,11 @@ async def send(
             except Exception:
                 pass  # fail-open: el escaner no debe romper el envio
         _tr.marca("antimalware")
+        _tr.datos(
+            dest=len(all_rcpts),
+            adjuntos=len(attachments),
+            kb=sum(len(a.get("content") or b"") for a in attachments) // 1024,
+        )
         try:
             result = await send_and_save(
                 imap=imap_remitente or imap,
@@ -509,8 +515,10 @@ async def send(
                 request_read_receipt=body.request_read_receipt,
                 request_delivery_receipt=body.request_delivery_receipt,
                 importance=body.importance,
+                tramos=_tr,
             )
         except Exception as smtp_err:
+            _tr.datos(error=type(smtp_err).__name__)
             import logging
 
             logging.getLogger("compose").error(
@@ -548,7 +556,6 @@ async def send(
             all_recipients.extend(body.cc)
         if body.bcc:
             all_recipients.extend(body.bcc)
-        _tr.marca("smtp_y_enviados")
         await _save_sent_recipients(db, username, all_recipients)
 
         return result
@@ -672,12 +679,17 @@ async def create_draft(
                 uid_previo = await borrador_cadena.recien_creado(redis, username, marca)
             if not adjuntos and body.mantener_adjuntos and uid_previo:
                 adjuntos = await adjuntos_del_borrador_anterior(imap, uid_previo)
+            # Imágenes pegadas o citadas (data:) como partes cid, igual que al enviar (18/12/2026):
+            # guardadas como data:, al reabrir el borrador el saneado les quitaba el src y el
+            # correo salía con huecos (reenvíos de tablas pegadas de Tesorería, 16/12/2026).
+            html_borrador, _pegadas = incrustar_imagenes_data(body.html_body or "")
+            adjuntos = list(adjuntos) + [EmailAttachment(**p) for p in _pegadas]
             email_data = OutgoingEmail(
                 from_addr=username,
                 to=body.to,
                 subject=body.subject,
                 text_body=body.text_body,
-                html_body=body.html_body,
+                html_body=html_borrador,
                 cc=body.cc or [],
                 bcc=body.bcc or [],
                 in_reply_to=body.in_reply_to,

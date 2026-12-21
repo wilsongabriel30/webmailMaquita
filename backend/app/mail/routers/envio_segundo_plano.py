@@ -7,6 +7,7 @@ correo «no estaba». Ahora:
 
   POST /api/mail/send-segundo-plano?envio_id=<id>   → 202 al instante (mismo cuerpo que /send)
   GET  /api/mail/send-segundo-plano/<id>            → enviando | enviado | error | desconocido
+       (mientras va «enviando», también «paso», «paso_texto» y «paso_desde»: en qué paso va; 17/12/2026)
 
 El trabajo lo hace EXACTAMENTE la misma función que /send (compose.send): mismas reglas de DLP,
 sensibilidad, límites, firma, adjuntos grandes al Almacén y copia en Enviados. Si falla, además
@@ -27,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from app import organizacion
 from app.auth.dependencies import get_current_user
 from app.mail.schemas.messages import ComposeRequest
+from app.mail.services import paso_envio
 
 router = APIRouter(prefix="/api/mail", tags=["mail-compose"])
 log = logging.getLogger("envio_segundo_plano")
@@ -97,6 +99,8 @@ async def _enviar(
 
     redis = request.app.state.redis
     t0 = time.monotonic()
+    # Paso en curso para el estado (17/12/2026): compose.send lo anuncia con cada tramo.
+    token = paso_envio.fijar(redis, clave, base.get("id") or "")
     try:
         resultado = await send(request=request, body=body, username=usuario)
         estado = {**base, "estado": "enviado", "fin": time.time()}
@@ -133,6 +137,8 @@ async def _enviar(
             "mensaje": f"Error al enviar: {str(e)[:200]}",
         }
         log.error("ENVIO_SEGUNDO_PLANO fallo user=%s: %r", usuario, e)
+    finally:
+        paso_envio.soltar(token)
     try:
         await redis.set(
             clave, json.dumps(estado, ensure_ascii=False, default=str), ex=VIGENCIA_S
@@ -202,9 +208,11 @@ async def estado_envio(
     estado = await _leer(request.app.state.redis, _clave(username, envio_id))
     if not estado:
         raise HTTPException(status_code=404, detail="Envío no encontrado")
-    if (
-        estado.get("estado") == "enviando"
-        and time.time() - float(estado.get("inicio") or 0) > ATASCADO_S
-    ):
-        estado = {**estado, "estado": "desconocido"}
+    if estado.get("estado") == "enviando":
+        if time.time() - float(estado.get("inicio") or 0) > ATASCADO_S:
+            estado = {**estado, "estado": "desconocido"}
+        else:
+            # En qué paso va (17/12/2026): «paso», «paso_texto» y «paso_desde» (epoch).
+            clave = _clave(username, envio_id)
+            estado = {**estado, **await paso_envio.leer(request.app.state.redis, clave)}
     return estado

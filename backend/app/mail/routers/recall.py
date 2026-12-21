@@ -268,7 +268,12 @@ def _fecha_en_enviados(username: str, message_id: str):
 
 
 async def _send_external_recall_request(
-    request, sender: str, recipient: str, msg_id: str, original_msg_id: str
+    request,
+    sender: str,
+    recipient: str,
+    msg_id: str,
+    original_msg_id: str,
+    copia_remitente: bool = True,
 ) -> bool:
     """Destinatario externo: no se puede retirar el correo de un buzón ajeno.
 
@@ -286,6 +291,7 @@ async def _send_external_recall_request(
             aviso_envio_por_error.asunto_en_enviados(sender, msg_id),
             _fecha_en_enviados(sender, msg_id),
             marca_corta(),
+            copia_remitente=copia_remitente,
         )
         await send_email(aviso, password)
         return True
@@ -423,6 +429,8 @@ async def recall_message(
         raise HTTPException(status_code=400, detail="recipients es requerido")
 
     results = []
+    # Una sola copia de constancia para el remitente, aunque haya varios externos (16/12/2026).
+    copia_pendiente = True
     fecha_envio = _fecha_en_enviados(username, msg_id)
     localizador = entregado_sin_identificador.Localizador(username, msg_id)
     estados = await _estados_locales(
@@ -482,8 +490,15 @@ async def recall_message(
             if body.action == "delete":
                 # Send a recall request email to the recipient
                 recall_sent = await _send_external_recall_request(
-                    request, username, recipient, msg_id, body.message_id
+                    request,
+                    username,
+                    recipient,
+                    msg_id,
+                    body.message_id,
+                    copia_remitente=copia_pendiente,
                 )
+                if recall_sent:
+                    copia_pendiente = False
                 results.append(
                     RecallResult(
                         recipient=recipient,
@@ -495,7 +510,7 @@ async def recall_message(
                                 else "Destinatario externo: no se puede retirar el correo de su buzón. "
                             )
                             + "Se le envió, en la misma conversación, el aviso de que el mensaje se envió por error; "
-                            "usted recibió una copia como constancia."
+                            "a usted le llega una sola copia como constancia."
                             if recall_sent
                             else "Destinatario externo: no se pudo enviar el aviso de envío por error"
                         ),

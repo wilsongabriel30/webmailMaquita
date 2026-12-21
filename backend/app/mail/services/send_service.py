@@ -63,8 +63,12 @@ async def send_and_save(
     request_read_receipt: bool = False,
     request_delivery_receipt: bool = False,
     importance: str = "normal",
+    tramos=None,
 ) -> dict:
-    """Send email via SMTP and save copy to Sent folder."""
+    """Send email via SMTP and save copy to Sent folder.
+
+    `tramos` (opcional) mide cada paso: armado, SMTP (ver smtp_client.send_email), Enviados y borrador.
+    """
     # Format From with display name if available
     if display_name:
         from_formatted = f"{display_name} <{from_addr}>"
@@ -121,17 +125,24 @@ async def send_and_save(
         importance=importance,
     )
 
+    if tramos is not None:
+        tramos.marca("armado")
+
     # Send
-    result = await smtp_send(email_data, password)
+    result = await smtp_send(email_data, password, tramos=tramos)
 
     # Save to Sent folder
     if result.get("raw_message"):
         await append_message(imap, sent_folder, result["raw_message"], "\\Seen")
+    if tramos is not None:
+        tramos.marca("enviados")
 
     # Delete draft if applicable
     if draft_uid:
         from app.mail.clients.imap_client import uid_delete_message
 
         await uid_delete_message(imap, "Drafts", draft_uid)
+        if tramos is not None:
+            tramos.marca("borrador")
 
     return {"message_id": result["message_id"], "status": "sent"}

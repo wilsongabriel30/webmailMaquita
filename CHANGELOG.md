@@ -7,6 +7,39 @@ y este proyecto sigue el [Versionado Semántico](https://semver.org/spec/v2.0.0.
 
 ## [Sin publicar]
 
+## [1.25.3] - 2026-12-21
+
+### Corregido
+- Calendario: cada asistente recibía **dos** invitaciones al crear o editar un evento desde el webmail. Al guardar,
+  el servidor ya envía la invitación (`_auto_invite_attendees`) y el webmail pedía además `/invite`
+  (`send_invitations`). Ahora el envío automático lleva Message-ID propio y deja una marca corta en Redis
+  (`calendar/invitaciones_unicas.py`, 5 min, compartida entre procesos y con la instancia de respaldo);
+  `/invite` no repite a quien la acaba de recibir y devuelve ese Message-ID, así el aviso de entrega sigue
+  funcionando. Los clientes que no llaman a `/invite` (programas, app Android) no cambian. Si Redis falla, se
+  envía como antes. Prueba nueva: `tests/test_invitaciones_unicas.py`.
+- Retirar un correo con varios destinatarios externos: el remitente recibe **una sola** copia de constancia
+  (antes, una por cada destinatario; 16/12/2026).
+- Borradores con imágenes pegadas o citadas (`data:`): se guardan como partes `cid`, igual que al enviar; al
+  reabrir el borrador ya no salen huecos en el correo (reenvíos de tablas pegadas; 18/12/2026).
+
+### Cambiado
+- Formato black/isort en los ficheros del backend que estaban en producción sin formatear (solo forma: el código
+  es equivalente, comprobado con su árbol sintáctico).
+
+## [1.25.2] - 2026-12-17
+
+### Añadido
+- Envío: el registro `ENVIO_TRAMOS` parte el antiguo tramo `smtp_y_enviados` en sus pasos reales:
+  `armado`, `smtp_mime`, `smtp_conexion` (TCP + STARTTLS), `smtp_auth`, `smtp_datos` (entrega; aquí esperan los
+  milters de Postfix), `enviados` (copia en Enviados por IMAP) y `borrador`; y añade `envio_id`, `dest`
+  (destinatarios), `adjuntos` y `kb`. Pedido de la app Teams Maquita (envíos de 15 s o más).
+- `GET /api/mail/send-segundo-plano/<id>`: mientras va «enviando», devuelve también `paso`, `paso_texto` y
+  `paso_desde` (en qué paso va el envío). Se guarda aparte (`<clave>:paso`), sin pisar el estado final.
+
+### Cambiado
+- `smtp_client.send_email`: la sesión SMTP se abre paso a paso (connect, login, send_message, quit) en vez de
+  `aiosmtplib.send`, para medir cada uno; mismos parámetros, tiempo máximo y DSN.
+
 ## [1.25.1] - 2026-12-17
 
 Arreglos vistos en la prueba completa de la evidencia (17/12/2026).

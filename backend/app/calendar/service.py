@@ -916,6 +916,10 @@ class CalendarService:
                 msg["From"] = formataddr((organizer_name, organizer))
                 msg["To"] = email
                 msg["Date"] = formatdate(localtime=True)
+                # 21/12/2026: Message-ID propio (aviso de entrega) y anotación para que /invite no repita
+                from app.calendar import estado_invitaciones as _estado_inv
+
+                msg["Message-ID"] = _estado_inv.nuevo_message_id(organizer)
 
                 body = (
                     f"<h3>Ha sido invitado a un evento</h3>"
@@ -972,6 +976,11 @@ class CalendarService:
                     s.sendmail(organizer, [email], msg.as_string())
                 logger.info(
                     "Invitation sent to %s for event %s", email, event_row["summary"]
+                )
+                from app.calendar import invitaciones_unicas
+
+                await invitaciones_unicas.anotar(
+                    event_row["uid"], email, msg["Message-ID"]
                 )
             except Exception as e:
                 logger.warning("Could not send invitation to %s: %s", email, e)
@@ -1148,7 +1157,25 @@ class CalendarService:
             )
         )
 
+        from app.calendar import invitaciones_unicas
+
+        _uid_evento = row.get("uid") or str(row["id"])
+        _ya_avisados = 0
         for email, _cab, _subj, _con_ics in _destinos:
+            # 21/12/2026: si la invitación salió hace un momento al guardar el evento
+            # (_auto_invite_attendees), no se repite: llegaban dos correos a cada asistente.
+            if _con_ics:
+                _mid_previo = await invitaciones_unicas.reciente(_uid_evento, email)
+                if _mid_previo:
+                    _ya_avisados += 1
+                    resultados.append(
+                        {
+                            "email": email,
+                            "estado": "aceptado",
+                            "message_id": _mid_previo if _mid_previo != "-" else None,
+                        }
+                    )
+                    continue
             try:
                 msg = MIMEMultipart("alternative")
                 msg["Subject"] = _subj
